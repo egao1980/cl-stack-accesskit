@@ -1,0 +1,12 @@
+include/accesskit.h is the unmodified file of
+
+  https://github.com/AccessKit/accesskit-c/releases/download/0.24.0/accesskit-c-0.24.0.zip
+  71763891 bytes
+  SHA-256 648da01c966ad94aef91d15b3af3ffb1f988c137368608b441e3ca4e949cc186
+
+AccessKit C bindings 0.24.0. accesskit.h: 108341 bytes, SHA-256
+5bb8f709a6548f8e7318d362e633e84579cbbd71a935c0f942f45acf36e25b65. The header
+does not state a version; the release does.
+
+Refresh with scripts/build-accesskit.ps1 -Vendor after changing the pins there.
+Do not edit it.

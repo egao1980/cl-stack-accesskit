@@ -1,0 +1,53 @@
+cl-stack-accesskit bundles the AccessKit library for C, distributed as platform
+overlays of the package. The Lisp code of the binding is under the MIT license
+(LICENSE). The bundled library is not.
+
+AccessKit C bindings 0.24.0
+  Source:   https://github.com/AccessKit/accesskit-c
+  Archive:  https://github.com/AccessKit/accesskit-c/releases/download/0.24.0/accesskit-c-0.24.0.zip
+            71763891 bytes
+            SHA-256 648da01c966ad94aef91d15b3af3ffb1f988c137368608b441e3ca4e949cc186
+  Licence:  Apache-2.0 or MIT, at your option. Copyright 2023 The AccessKit
+            Authors (LICENSES/accesskit-*). Parts are derived from Chromium,
+            under a BSD 3-clause licence (LICENSES/accesskit-LICENSE.chromium.txt).
+            The C layer is derived from rustls-ffi, Copyright (c) 2021 Jacob
+            Hoffman-Andrews, under Apache-2.0, ISC or MIT; it is used here under
+            MIT.
+
+How the DLL is made: accesskit.dll is not the DLL of the archive. It is linked by
+scripts/build-accesskit.ps1 from the archive's static library, unmodified, with
+the static C runtime of Microsoft Visual C++ and one added function,
+cl_stack_accesskit_version, which answers "0.24.0".
+
+Compiled into that static library (texts in LICENSES/, sources in LICENSES/ORIGIN):
+
+  accesskit 0.25.2, accesskit_consumer 0.39.3, accesskit_windows 0.35.3
+                       Apache-2.0 or MIT, and BSD 3-clause for the parts from
+                       Chromium                      accesskit-*
+  hashbrown 0.17.1     Apache-2.0 or MIT             hashbrown-*
+  foldhash 0.2.0       Zlib, (c) 2024 Orson Peters   foldhash-LICENSE.txt
+  uuid 1.19.0          Apache-2.0 or MIT             uuid-*
+  windows 0.62.2, windows-core 0.62.2, windows-collections 0.3.2,
+  windows-future 0.3.2, windows-numerics 0.3.1, windows-result 0.4.1,
+  windows-strings 0.5.1, windows-threading 0.2.1, windows-link 0.2.1
+                       Apache-2.0 or MIT, (c) Microsoft Corporation
+                                                     windows-rs-*
+  static_assertions 1.1.0
+                       Apache-2.0 or MIT             static_assertions-*
+  The Rust standard library (alloc, core, panic_abort, std, std's hashbrown,
+  stdarch, compiler-builtins)
+                       Apache-2.0 or MIT; Unicode data under Unicode-3.0;
+                       compiler-builtins also has code from LLVM's compiler-rt
+                                                     rust-*
+  rustc-demangle 0.1.28, backtrace
+                       Apache-2.0 or MIT, (c) 2014 Alex Crichton
+                                                     rustc-demangle-*, backtrace-rs-*
+
+The C runtime of Microsoft Visual C++ is linked in statically, as object code,
+under the terms of the Visual Studio licence for distributable code.
+
+These texts must travel with every copy of the library: the package ships
+LICENSE, NOTICE and LICENSES/ beside the overlay.
+
+The vendored header vendor/accesskit/include/accesskit.h is the unmodified file
+of the same archive (see vendor/accesskit/ORIGIN).

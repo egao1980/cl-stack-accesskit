@@ -1,0 +1,122 @@
+The licence texts of what is compiled into lib/windows-amd64/accesskit.dll.
+NOTICE says which part has which licence. Every file is unmodified.
+
+From the release archive accesskit-c-0.24.0.zip (its source and digest are in
+vendor/accesskit/ORIGIN; the archive's own names have no prefix):
+
+accesskit-LICENSE-APACHE.txt    9723 bytes
+  SHA-256 62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a
+accesskit-LICENSE-MIT.txt       1023 bytes
+  SHA-256 23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3
+accesskit-LICENSE.chromium.txt  1559 bytes
+  SHA-256 845022e0c1db1abb41a6ba4cd3c4b674ec290f3359d9d3c78ae558d4c0ed9308
+accesskit-c-AUTHORS.txt          337 bytes
+  SHA-256 b7e5fc95eb3b8d2c44f2a56e924c24ffe59f644182592983ecd2826beb530996
+
+From the repositories on github.com, fetched 2026-12-26 through GitHub's API,
+the git blob id recomputed from the bytes and equal to the one the tree lists:
+
+accesskit-AUTHORS.txt
+  AccessKit/accesskit, AUTHORS at accesskit_windows-v0.35.3
+  346 bytes, SHA-256 3bab8c36f6a85657504aaefb37c7ff34e29b8c917290f3d28a1f0920c992e502
+  git blob 432f1b7bb779a9082fd10a4ef1e4f29c44b512c3
+
+hashbrown-LICENSE-MIT.txt
+  rust-lang/hashbrown, LICENSE-MIT at v0.17.1
+  1060 bytes, SHA-256 ff8f68cb076caf8cefe7a6430d4ac086ce6af2ca8ce2c4e5a2004d4552ef52a2
+  git blob 5afc2a7b0acabd34676023f9ebe3912ea2643ac2
+
+hashbrown-LICENSE-APACHE.txt
+  rust-lang/hashbrown, LICENSE-APACHE at v0.17.1
+  10847 bytes, SHA-256 a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2
+  git blob 16fe87b06e802f094b3fbb0894b137bca2b16ef1
+
+foldhash-LICENSE.txt
+  orlp/foldhash, LICENSE at v0.2.0
+  856 bytes, SHA-256 b1181a40b2a7b25cf66fd01481713bc1005df082c53ef73e851e55071b102744
+  git blob 2f65b0a366d4a8492175794e3bd3485fdd693c03
+
+uuid-COPYRIGHT.txt
+  uuid-rs/uuid, COPYRIGHT at v1.19.0
+  432 bytes, SHA-256 b4b2c0de2a05de3372d5c828128413ce82bb7dba2272487b7729f09cc3d3519d
+  git blob 925929c167c921ef7881d6ce8801ad72a9c30ba0
+
+uuid-LICENSE-MIT.txt
+  uuid-rs/uuid, LICENSE-MIT at v1.19.0
+  1157 bytes, SHA-256 436bc5a105d8e57dcd8778730f3754f7bf39c14d2f530e4cde4bd2d17a83ec3d
+  git blob 99a3078e627e2b84bdcced87abd0bfc4911f7803
+
+windows-rs-license-mit.txt
+  microsoft/windows-rs, license-mit at 73
+  1141 bytes, SHA-256 c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383
+  git blob 9e841e7a26e4eb057b24511e7b92d42b257a80e5
+
+windows-rs-license-apache-2.0.txt
+  microsoft/windows-rs, license-apache-2.0 at 73
+  11351 bytes, SHA-256 c16f8dcf1a368b83be78d826ea23de4079fe1b4469a0ab9ee20563f37ff3d44b
+  git blob b5ed4ecec27b39347f6f6c081cf6c512f62bca0a
+
+static_assertions-LICENSE-MIT.txt
+  nvzqz/static-assertions, LICENSE-MIT at v1.1.0
+  1072 bytes, SHA-256 ea084a2373ebc1f0902c09266e7bf25a05ab3814c1805bb017ffa7308f90c061
+  git blob ccc94459f8ed9ec43bce6f8aa6bd59072b82890e
+
+static_assertions-LICENSE-APACHE.txt
+  nvzqz/static-assertions, LICENSE-APACHE at v1.1.0
+  11358 bytes, SHA-256 cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
+  git blob d645695673349e3947e8e5ae42332d0ac3164cd7
+
+rust-COPYRIGHT.txt
+  rust-lang/rust, COPYRIGHT at 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf
+  1571 bytes, SHA-256 172020dbfd5b53a226dfde77616190a48dcff519b0bc0e6deb91a8450782c4af
+  git blob 4dad74f234eaaaa3c311ca031216e16fc9c4e940
+
+rust-LICENSE-MIT.txt
+  rust-lang/rust, LICENSE-MIT at 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf
+  1068 bytes, SHA-256 b71bd43a069ca0641a9ecfe585ca7b3c53b5cc1608f8b68321168698e28b5ea1
+  git blob a2070c4be7acd5316f8d0357ca3c12419a2f3c62
+
+rust-LICENSE-APACHE.txt
+  rust-lang/rust, LICENSE-APACHE at 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf
+  9723 bytes, SHA-256 62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a
+  git blob 1b5ec8b78e237b5c3b3d812a7c0a6589d0f7161d
+
+rust-Unicode-3.0.txt
+  rust-lang/rust, LICENSES/Unicode-3.0.txt at 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf
+  1995 bytes, SHA-256 f5062c9a188d81dfe66b56db4182dcf9e4b17c0d9b0d311a8e20b3a1b075c443
+  git blob ee8e69b233293872fcb4d6d4930ec196b63626e7
+
+rust-stdarch-LICENSE-MIT.txt
+  rust-lang/rust, library/stdarch/LICENSE-MIT at 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf
+  1071 bytes, SHA-256 29662666b44dff84977b46e05642cdef910bc3a93a17b5fd86e632bafa59cf21
+  git blob 52d82415d8b60cd3c5858c8939fa0d8fae1aeca0
+
+rust-compiler-builtins-LICENSE.txt
+  rust-lang/rust, library/compiler-builtins/LICENSE.txt at 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf
+  15078 bytes, SHA-256 ab6eec6caf0fa5775e411c7a8bc6a45c4ef2956b0980b157ab74fc5cd62a928b
+  git blob 00ae6140bd54e1b538d833f60438e11ed8be12cf
+
+rustc-demangle-LICENSE-MIT.txt
+  rust-lang/rustc-demangle, LICENSE-MIT at rustc-demangle-v0.1.28
+  1057 bytes, SHA-256 378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397
+  git blob 39e0ed6602151f235148e6c08413aa7eda5b9038
+
+backtrace-rs-LICENSE-MIT.txt
+  rust-lang/backtrace-rs, LICENSE-MIT at d902726a1dcdc1e1c66f73d1162181b5423c645b
+  1057 bytes, SHA-256 378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397
+  git blob 39e0ed6602151f235148e6c08413aa7eda5b9038
+
+Notes
+
+- The archive's three licence files are the same, byte for byte, as those of
+  github.com/AccessKit/accesskit at accesskit-v0.25.2,
+  accesskit_consumer-v0.39.3 and accesskit_windows-v0.35.3. The AUTHORS files
+  of the two repositories differ, so both are here.
+- windows-rs has no tag for the crate version 0.62.2. Its two licence files are
+  the same at the tags 0.62.0, 72, 73 and 74.
+- The Rust commit is the one the library's own path strings name.
+- uuid, rustc-demangle and backtrace-rs are under Apache-2.0 or MIT too. Their
+  LICENSE-APACHE is the same blob as hashbrown's
+  (16fe87b06e80), which is here once as hashbrown-LICENSE-APACHE.txt.
+
+Refresh together with the pins of scripts/build-accesskit.ps1. Do not edit.
