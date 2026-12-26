@@ -79,10 +79,29 @@ it calls, is the only thing that downloads.
   signals an `accesskit-error`.
 - The adapter belongs to the window's thread. The `:action` function does not: it is
   called on threads Windows made. Queue the request and return.
-- **The `:tree` function must not dispatch messages**: no message loop, no dialog, no
-  `SendMessage` to a window. AccessKit ends the process when a question arrives
-  while it waits for the tree, and nothing here can catch that.
-
+- **The `:tree` function must not dispatch messages nor move the window's focus**: no
+  message loop, no dialog, no `SetFocus`, no `SendMessage` to a window. AccessKit ends the
+  process when the window gets a question or a focus message while it waits for the tree,
+  and nothing here can catch that.
+- **Free the adapter before the window is destroyed.** In the other order a client that
+  asks for the place of an element between the two ends the process.
+- **Run the window's message loop inside `with-accesskit-float-traps`.** AccessKit computes
+  with your numbers when a message arrives; a float trap there leaves its state broken.
+- No exit from your two functions goes further than to AccessKit: a `throw`, a restart
+  outside of them, `sb-ext:exit`. The adapter's last error and the `:error-function` tell
+  of it. To leave the program, leave the message loop.
+- Text: a field (a text input, a label, a document…) has `:text-run`s below it, each at
+  most 255 characters, and only the last may be empty. A longer line is several runs that
+  name each other as `:next-on-line` and `:previous-on-line`. **A run's id belongs to its
+  field for good**: a client may keep a range, and ends the process with it when the id
+  comes back in another field. Within one update this is refused; an id that was gone in
+  between is not noticed.
+- At most 200 levels. Each changed node costs time by about the third power of its depth:
+  0.5 ms at 25 levels, 18 ms at 100, 130 ms at 200 for `:group`s.
+- `:position-in-set` and `:level` count from 0: 0 is announced as 1. The words of a
+  `:label` node are its `:value`; with only a `:label` it has no name for a client.
+- One fault of AccessKit cannot be guarded here: a client that sets a text with half a
+  surrogate pair in it ends the process.
 The tables of the format, the conditions and the rules of ownership are in the
 contract named above.
 
@@ -107,4 +126,6 @@ cl-repo.cmd test
 They need a desktop session, PowerShell 7 (`pwsh`) for the UI Automation client in a
 second process, and the staged library. The windows of the tests are never shown,
 but two that become visible far outside every screen, without activation. The client
-looks at those windows only. Some cases start Lisp images that are meant to die.
+looks at those windows only and never takes the focus: it turns UI Automation's
+`AutoSetFocus` off, and stops the run if a window of the tests comes to the front. Some
+cases start Lisp images that are meant to die.
