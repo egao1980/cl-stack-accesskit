@@ -68,9 +68,19 @@
     (ok (equal '(:action :set-value :node 4 :value "Grüße") (car (last (requests)))))
     (ok (eq t (ask "call" "volume" "RangeValue" "SetValue" "#7")))
     (ok (equal '(:action :set-value :node 5 :numeric-value 7d0) (car (last (requests)))))
-    (ok (eq t (ask "set-focus" "name")))
-    (ok (equal '((:action :focus :node 4)) (requests)))
     (ok (quiet-counts-p) "every request was freed")))
+
+;; SetFocus always brings the window to the front of the desktop, a hidden one too. So this
+;; runs only when a person at the machine asked for it, and the client refuses the command
+;; otherwise.
+(deftest a-client-sets-the-focus
+  (if (equal (uiop:getenv "CL_STACK_ACCESSKIT_FOCUS_TEST") "1")
+      (with-client-form (adapter window)
+        (element "name")
+        (requests)
+        (ok (eq t (ask "set-focus" "name")))
+        (ok (equal '((:action :focus :node 4)) (requests))))
+      (skip "it takes the focus of the desktop: set CL_STACK_ACCESSKIT_FOCUS_TEST to 1 to run it")))
 
 (deftest updates-reach-the-client-with-their-events
   (with-client-form (adapter window)
