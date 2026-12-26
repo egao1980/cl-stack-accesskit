@@ -88,5 +88,6 @@ A fresh list."
   "The properties of a node: a fresh alist of keyword and type. A type is :FLAG,
 :BOOLEAN, :STRING, :ID, :IDS, :DOUBLE, :FLOAT, :INDEX, :COLOR, :DECORATION,
 :RECT, :AFFINE, :SELECTION, :OCTETS, :FLOATS, :ACTIONS, :CUSTOM-ACTIONS or
-(MEMBER word...)."
+(MEMBER word...). Two that mislead: :POSITION-IN-SET and :LEVEL count from 0, and a node
+of the role :LABEL has its words in :VALUE, not in :LABEL."
   (copy-tree *properties*))

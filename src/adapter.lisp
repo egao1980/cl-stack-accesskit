@@ -100,15 +100,30 @@ thread."
 
 (defun whole-tree (adapter)
   "The checked CHANGE of what the tree function returns."
-  (read-tree (call-busy adapter (tree-function adapter))))
+  (check-depth (read-tree (call-busy adapter (tree-function adapter)))))
+
+(defun call-to-its-end (function left)
+  "The value of FUNCTION. When it does not return but is left by a THROW or the like, a
+restart, or the end of the thread, the value of LEFT, and that exit goes no further: an
+exit over the frames of AccessKit leaves its state borrowed, and AccessKit ends the
+process at the next message."
+  (let ((value nil) (returned-p nil))
+    (block stop
+      (unwind-protect (setf value (funcall function)
+                            returned-p t)
+        (unless returned-p
+          (return-from stop))))
+    (if returned-p value (funcall left))))
 
 (defun note-error (adapter condition where)
   "Keep CONDITION, from the function WHERE (:TREE or :ACTION), and tell the error
-function, whose own errors are dropped: there is nobody left to tell."
+function. It returns whatever that function does: there is nobody left to tell."
   (setf (last-error adapter) condition)
   (when (error-function adapter)
-    (handler-case (funcall (error-function adapter) condition where)
-      (error () nil))))
+    (call-to-its-end (lambda ()
+                       (handler-case (funcall (error-function adapter) condition where)
+                         (serious-condition () nil)))
+                     (constantly nil))))
 
 ;;; --- callbacks ---
 
@@ -120,41 +135,52 @@ function, whose own errors are dropped: there is nobody left to tell."
   (bt:with-lock-held (*lock*)
     (gethash (cffi:pointer-address userdata) *adapters*)))
 
-(defun answer-client (adapter)
-  "The native update with the whole tree, which is the library's; or a null pointer
-after an error: the window looks empty until the next update."
-  (setf (asked-p adapter) t)
-  (handler-case
-      (let ((change (whole-tree adapter)))
-        (with-native-update (update change)
-          (setf (adapter-tree adapter) (commit-change change))
-          (give update)))
-    (error (condition)
-      (note-error adapter condition :tree)
-      (cffi:null-pointer))))
-
 (defun take-request (request)
   "The plist of the native REQUEST, which is freed."
   (with-native (native request cl-stack-accesskit.ffi:accesskit-action-request-free :count :requests)
     (read-action-request native)))
 
-(defun perform-request (adapter request)
-  "Call the action function of ADAPTER with the plist REQUEST."
-  (handler-case (funcall (action-function adapter) request)
-    (error (condition)
-      (note-error adapter condition :action))))
+(defun call-for-accesskit (userdata where function)
+  "Call FUNCTION, for a callback that carries USERDATA and serves the function WHERE, with
+the adapter or NIL when it is freed. Its value, or NIL after an error or any other exit,
+which is noted. Every step is inside, the search of the adapter too: an interrupt for a
+thread that waits in a foreign function runs at the first lock of the callback."
+  (let ((adapter nil))
+    (flet ((note (condition)
+             (when adapter
+               (note-error adapter condition where))
+             nil))
+      (call-to-its-end (lambda ()
+                         (handler-case (funcall function (setf adapter (find-adapter userdata)))
+                           (serious-condition (condition)
+                             (note condition))))
+                       (lambda ()
+                         (setf adapter (find-adapter userdata))
+                         (note (make-condition 'accesskit-adapter-error :reason :exit :adapter adapter)))))))
+
+(defun native-tree (adapter)
+  "The native update with the whole tree of ADAPTER, for the library."
+  (let ((change (whole-tree adapter)))
+    (with-native-update (update change)
+      (setf (adapter-tree adapter) (commit-change change))
+      (give update))))
 
 (cffi:defcallback tree-wanted :pointer ((userdata :pointer))
-  (let ((adapter (find-adapter userdata)))
-    (if adapter
-        (answer-client adapter)
-        (cffi:null-pointer))))
-
-(cffi:defcallback action-wanted :void ((request :pointer) (userdata :pointer))
-  (let ((plist (take-request request))
+  ;; A null pointer is no tree: the window looks empty until the next update.
+  (let ((update (call-for-accesskit userdata :tree (lambda (adapter) (and adapter (native-tree adapter)))))
         (adapter (find-adapter userdata)))
     (when adapter
-      (perform-request adapter plist))))
+      (setf (asked-p adapter) t)
+      (unless update
+        (setf (adapter-tree adapter) nil)))
+    (or update (cffi:null-pointer))))
+
+(cffi:defcallback action-wanted :void ((request :pointer) (userdata :pointer))
+  (call-for-accesskit userdata :action
+                      (lambda (adapter)
+                        (let ((plist (take-request request)))
+                          (when adapter
+                            (funcall (action-function adapter) plist))))))
 
 (cffi:defcallback update-wanted :pointer ((userdata :pointer))
   (declare (ignore userdata))
@@ -184,9 +210,13 @@ nothing instead of another adapter.")
   "Serve the accessibility tree of WINDOW, a window handle (HWND) as an integer, of
 this process and this thread, that was never visible. TREE is a function of no
 arguments that returns the whole tree; it is called on this thread when the first
-client comes, and must not dispatch messages. ACTION is a function of a request
-plist; it is called on threads of Windows. ERROR-FUNCTION, when given, gets the
-condition and :TREE or :ACTION for an error in one of them. Signals
+client comes. It must not dispatch messages nor move the focus of the window, or
+AccessKit ends the process. ACTION is a function of a request plist; it is called on
+threads of Windows. No exit from the two goes further than to AccessKit: an error, a
+THROW, a restart outside of them, the end of the thread, SB-EXT:EXIT.
+ERROR-FUNCTION, when given, gets the condition and :TREE or :ACTION for each; for an exit
+that is no error the condition is an ACCESSKIT-ADAPTER-ERROR with the reason :EXIT.
+Run the message loop of WINDOW inside WITH-ACCESSKIT-FLOAT-TRAPS. Signals
 ACCESSKIT-ADAPTER-ERROR; its restart CONTINUE returns NIL."
   (check-type window (unsigned-byte 64))
   (check-type tree function-name-or-function)
@@ -199,13 +229,18 @@ ACCESSKIT-ADAPTER-ERROR; its restart CONTINUE returns NIL."
     (let* ((adapter (make-instance 'accesskit-adapter :window window :thread (current-thread)
                                                       :tree-function tree :action-function action
                                                       :error-function error-function))
-           (userdata (register adapter)))
-      (setf (adapter-native adapter)
-            (with-accesskit-float-traps
-              (cl-stack-accesskit.ffi:accesskit-windows-subclassing-adapter-new
-               (cffi:make-pointer window)
-               (cffi:callback tree-wanted) userdata
-               (cffi:callback action-wanted) userdata)))
+           (userdata (register adapter))
+           (made-p nil))
+      (unwind-protect
+           (setf (adapter-native adapter)
+                 (with-accesskit-float-traps
+                   (cl-stack-accesskit.ffi:accesskit-windows-subclassing-adapter-new
+                    (cffi:make-pointer window)
+                    (cffi:callback tree-wanted) userdata
+                    (cffi:callback action-wanted) userdata))
+                 made-p t)
+        (unless made-p
+          (unregister adapter)))
       adapter)))
 
 (defun send-change (adapter change)
@@ -224,7 +259,7 @@ events of it."
 library has none because the tree function failed."
   (if (adapter-tree adapter)
       (let ((update (call-busy adapter function)))
-        (and update (read-update update (adapter-tree adapter))))
+        (and update (check-depth (read-update update (adapter-tree adapter)))))
       (whole-tree adapter)))
 
 (defun update-accesskit-adapter (adapter function)
@@ -243,8 +278,10 @@ The restart CONTINUE of its errors sends nothing and returns NIL."
       t)))
 
 (defun free-accesskit-adapter (adapter)
-  "Free ADAPTER: T. NIL when it is freed already. On the window's thread; before or
-after the window is destroyed."
+  "Free ADAPTER: T. NIL when it is freed already. On the window's thread, and before the
+window is destroyed: between the two a client that asks for the place of an element ends
+the process. Freeing after the window is destroyed works too, for a window that went by
+itself."
   (or-nothing
     (unless (freed-p adapter)
       (check-use adapter)
@@ -256,7 +293,8 @@ after the window is destroyed."
 
 (defmacro with-accesskit-adapter ((variable window &rest options) &body body)
   "BODY with VARIABLE bound to a new adapter for WINDOW, made with OPTIONS as
-MAKE-ACCESSKIT-ADAPTER takes them, and freed on every exit. Returns BODY's values."
+MAKE-ACCESSKIT-ADAPTER takes them, and freed on every exit. Returns BODY's values. BODY
+must not destroy WINDOW: see FREE-ACCESSKIT-ADAPTER."
   `(let ((,variable (make-accesskit-adapter ,window ,@options)))
      (unwind-protect (progn ,@body)
        (when ,variable (free-accesskit-adapter ,variable)))))

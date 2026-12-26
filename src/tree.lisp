@@ -132,8 +132,9 @@ ACCESSKIT-INVALID-NODE. TYPE is one of ACCESSKIT-PROPERTIES, or :OCTET or
 the role. PROPERTIES, each (property type value), hold the application's text and
 go when the node is sent. REFERENCES are the ids that properties other than
 :CHILDREN and :TEXT-SELECTION name. RUN-LENGTH is the number of characters of a
-text run and NIL for any other role. PARENT is set when the node is in the tree."
-  id role properties children references selection run-length parent)
+text run and NIL for any other role; NEXT and PREVIOUS are the runs beside it on its
+line, if it names any. PARENT is set when the node is in the tree."
+  id role properties children references selection run-length next previous parent)
 
 (defun expect-plist (value)
   (expect value '(satisfies property-list-p)))
@@ -167,6 +168,9 @@ twice the first counts. NIL leaves a property out unless it is a truth value."
   (let ((code (char-code char)))
     (cond ((< code #x80) 1) ((< code #x800) 2) ((< code #x10000) 3) (t 4))))
 
+(defconstant +longest-run+ 255
+  "The most characters of a text run: AccessKit counts them in 8 bits when it looks for a word.")
+
 (defun lengths-fit-p (lengths text)
   "True when LENGTHS, in octets of UTF-8, cut TEXT between its characters up to its end."
   (let ((index 0) (end (length text)))
@@ -181,11 +185,12 @@ twice the first counts. NIL leaves a property out unless it is a truth value."
 
 (defun run-length (properties)
   "The number of characters of the text run with PROPERTIES, or NIL when its text and
-the numbers about it do not agree."
+the numbers about it do not agree or it is too long."
   (flet ((value (property) (third (assoc property properties))))
     (let* ((lengths (value :character-lengths))
            (count (length lengths)))
-      (and (lengths-fit-p lengths (or (value :value) ""))
+      (and (<= count +longest-run+)
+           (lengths-fit-p lengths (value :value))
            (loop for (property nil value) in properties
                  never (and (member property '(:character-positions :character-widths))
                             (/= count (length value))))
@@ -208,17 +213,34 @@ the numbers about it do not agree."
     (let ((role (read-key plist :role *role-type*)))
       (check-keys plist *node-keys*)
       (let* ((properties (read-properties plist))
-             (text-run-p (= role cl-stack-accesskit.ffi:+accesskit-role-text-run+))
-             (run-length (and text-run-p (run-length properties))))
-        (when (and text-run-p (null run-length))
-          (refuse-tree :text-run *node-id*))
-        (make-node :id *node-id*
-                   :role role
-                   :properties properties
-                   :children (third (assoc :children properties))
-                   :references (referenced-ids properties)
-                   :selection (third (assoc :text-selection properties))
-                   :run-length run-length)))))
+             (text-run-p (= role cl-stack-accesskit.ffi:+accesskit-role-text-run+)))
+        ;; AccessKit ends the process when a client reads a run without a value.
+        (when (and text-run-p (not (assoc :value properties)))
+          (push '(:value :string "") properties))
+        (let ((run-length (and text-run-p (run-length properties))))
+          (when (and text-run-p (null run-length))
+            (refuse-tree :text-run *node-id*))
+          (flet ((value (property) (third (assoc property properties))))
+            (make-node :id *node-id*
+                       :role role
+                       :properties properties
+                       :children (value :children)
+                       :references (referenced-ids properties)
+                       :selection (value :text-selection)
+                       :run-length run-length
+                       :next (and text-run-p (value :next-on-line))
+                       :previous (and text-run-p (value :previous-on-line)))))))))
+
+(defparameter *field-roles*
+  (loop for role in '(:label :text-input :multiline-text-input :search-input :date-input :date-time-input
+                      :week-input :month-input :time-input :email-input :number-input :password-input
+                      :phone-number-input :url-input :editable-combo-box :document :spin-button :terminal)
+        collect (read-value *role-type* role))
+  "The roles whose nodes AccessKit serves as text, with every text run below them: the
+fields. A test asks a client for them.")
+
+(defun field-p (node)
+  (member (node-role node) *field-roles*))
 
 ;;; --- nodes together ---
 
@@ -231,9 +253,9 @@ the numbers about it do not agree."
 are the nodes to send, LOST the ids of those that go, FOCUS the focus afterwards.
 INFO is a list of the toolkit's name and version for a whole tree and NIL for an
 update. The rest serves the checks: UPDATED maps ids to NODES, PARENTS maps the
-children of NODES to their parents, FATES is STAYS-P's memory."
+children of NODES to their parents, DEPTHS is DEPTH-AFTER's memory."
   tree nodes lost focus info
-  (updated (make-hash-table)) (parents (make-hash-table)) (fates (make-hash-table)))
+  (updated (make-hash-table)) (parents (make-hash-table)) (depths (make-hash-table)))
 
 (defun refuse-tree (reason &rest ids)
   (error 'accesskit-invalid-tree :reason reason :ids ids))
@@ -256,25 +278,52 @@ children of NODES to their parents, FATES is STAYS-P's memory."
              (parent (and old (node-parent old))))
         (and parent (not (updated-node change parent)) parent))))
 
-(defun stays-p (change id)
-  "True when the node ID is in the tree after CHANGE: its parents lead to the root.
-Nodes that are each other's parents are refused."
+(defun depth-after (change id)
+  "The number of nodes from the root to the node ID after CHANGE, both counted; NIL when
+its parents do not lead to the root. Nodes that are each other's parents are refused."
   (let* ((root (tree-root (change-tree change)))
-         (fates (change-fates change))
+         (depths (change-depths change))
          (path '())
-         (fate (loop for current = id then (parent-after change current)
-                     for known = (cond ((null current) :gone)
-                                       ((eql root current) :stays)
-                                       (t (gethash current fates)))
-                     when (eq :open known)
-                       do (refuse-tree :cycle current)
-                     when known
-                       return known
-                     do (setf (gethash current fates) :open)
-                        (push current path))))
+         (depth (loop for current = id then (parent-after change current)
+                      for known = (cond ((null current) :gone)
+                                        ((eql root current) 1)
+                                        (t (gethash current depths)))
+                      when (eq :open known)
+                        do (refuse-tree :cycle current)
+                      when known
+                        return known
+                      do (setf (gethash current depths) :open)
+                         (push current path))))
     (dolist (node path)
-      (setf (gethash node fates) fate))
-    (eq :stays fate)))
+      (unless (eq :gone depth)
+        (incf depth))
+      (setf (gethash node depths) depth))
+    (if (eq :gone depth) nil depth)))
+
+(defun stays-p (change id)
+  "True when the node ID is in the tree after CHANGE."
+  (and (depth-after change id) t))
+
+(defun below-p (change id ancestor)
+  "True when the node ID is somewhere below ANCESTOR after CHANGE."
+  (loop for parent = (parent-after change id) then (parent-after change parent)
+        while parent
+          thereis (eql ancestor parent)))
+
+(defun field-after (change id)
+  "The nearest field above the node ID after CHANGE, or NIL."
+  (loop for parent = (parent-after change id) then (parent-after change parent)
+        while parent
+        when (field-p (new-node change parent))
+          return parent))
+
+(defun subtree (id find-node)
+  "The nodes from ID down, in the order of the document. FIND-NODE finds the node of an id."
+  (loop with ids = (list id)
+        while ids
+        collect (let ((node (funcall find-node (pop ids))))
+                  (setf ids (append (node-children node) ids))
+                  node)))
 
 (defun check-distinct-nodes (change)
   "No id twice; fills UPDATED."
@@ -323,6 +372,30 @@ Nodes that are each other's parents are refused."
                   (stays-p change old-parent))
           do (refuse-tree :duplicate-child child)))
 
+(defun moved-nodes (change)
+  "The ids of the nodes that stay and get another parent."
+  (loop for child being the hash-keys of (change-parents change) using (hash-value parent)
+        for old = (old-node change child)
+        when (and old (not (eql parent (node-parent old))) (stays-p change child))
+          collect child))
+
+(defun check-runs-stay (change)
+  "No text run leaves a field and stays in the tree. A client may hold a range of the field
+that ends in the run, and AccessKit ends the process when it reads the range."
+  (flet ((old (id) (old-node change id)))
+    (dolist (moved (moved-nodes change))
+      (let ((left (loop for id = (node-parent (old moved)) then (node-parent (old id))
+                        while id
+                        when (and (field-p (old id)) (not (below-p change moved id)))
+                          collect id)))
+        (when left
+          (dolist (node (subtree moved #'old))
+            (let ((id (node-id node)))
+              (when (and (node-run-length node)
+                         (stays-p change id)
+                         (notevery (lambda (field) (below-p change id field)) left))
+                (refuse-tree :moved-text-run id)))))))))
+
 (defun check-focus (change)
   (unless (stays-p change (change-focus change))
     (refuse-tree :missing-focus (change-focus change))))
@@ -341,16 +414,23 @@ more and that no other lists, and what is below them."
                        candidates (append (node-children (old-node change id)) candidates)))))
     (loop for id being the hash-keys of lost collect id)))
 
+(defun same-shape-p (change)
+  "True when CHANGE only gives nodes of the tree other properties: each keeps its role, its
+children and, in a text run, the number of characters."
+  (loop for node in (change-nodes change)
+        for old = (old-node change (node-id node))
+        always (and old
+                    (eql (node-role node) (node-role old))
+                    (equal (node-children node) (node-children old))
+                    (eql (node-run-length node) (node-run-length old)))))
+
 (defun affected-nodes (change)
-  "The nodes whose references CHANGE could break: those sent, and when it takes a node
-or a text away, every other one that stays and names nodes."
+  "The nodes that CHANGE could make wrong: those sent, and when the tree gets another
+shape, every other one that stays and names nodes or is a text run."
   (append (change-nodes change)
-          (when (or (change-lost change)
-                    (loop for node in (change-nodes change)
-                          for old = (old-node change (node-id node))
-                          thereis (and old (node-run-length old))))
+          (unless (same-shape-p change)
             (loop for node being the hash-values of (tree-nodes (change-tree change))
-                  when (and (or (node-references node) (node-selection node))
+                  when (and (or (node-references node) (node-selection node) (node-run-length node))
                             (not (updated-node change (node-id node)))
                             (stays-p change (node-id node)))
                     collect node))))
@@ -363,13 +443,72 @@ or a text away, every other one that stays and names nodes."
         (refuse-tree :missing-reference (node-id node) target)))))
 
 (defun check-selections (change nodes)
-  "Each end of a text selection of NODES is a place in a text run."
+  "Each end of a text selection of NODES is a place in a text run below the node."
   (dolist (node nodes)
     (loop for (target index) on (node-selection node) by #'cddr
           for run-length = (and (stays-p change target)
                                 (node-run-length (new-node change target)))
-          unless (and run-length (<= index run-length))
+          unless (and run-length (<= index run-length) (below-p change target (node-id node)))
             do (refuse-tree :text-selection (node-id node) target))))
+
+(defun check-line (change nodes reader)
+  "The run that READER, NODE-NEXT or NODE-PREVIOUS, names in each of NODES is a run of the
+same field, and no line leads back to itself: AccessKit would follow it for ever."
+  (dolist (node nodes)
+    (let ((id (node-id node)) (target (funcall reader node)))
+      (unless (and (node-run-length (new-node change target))
+                   (eql (field-after change id) (field-after change target)))
+        (refuse-tree :line-link id target))))
+  ;; SEEN maps a run to the one its line was followed from.
+  (let ((seen (make-hash-table)))
+    (dolist (node nodes)
+      (loop with start = (node-id node)
+            for before = nil then id
+            for id = start then (funcall reader (new-node change id))
+            while id
+            when (eql start (gethash id seen))
+              do (refuse-tree :line-link before id)
+            until (gethash id seen)
+            do (setf (gethash id seen) start)))))
+
+(defun check-lines (change nodes)
+  "CHECK-LINE both ways, for those of NODES that name a run beside them."
+  (dolist (reader '(node-next node-previous))
+    (let ((linked (remove-if-not reader nodes)))
+      (when linked
+        (check-line change linked reader)))))
+
+(defun run-follows-p (change id field)
+  "True when a text run comes after the node ID in FIELD."
+  (loop for child = id then parent
+        for parent = (parent-after change child)
+          thereis (loop for sibling in (rest (member child (node-children (new-node change parent))))
+                          thereis (some #'node-run-length
+                                        (subtree sibling (lambda (id) (new-node change id)))))
+        until (eql field parent)))
+
+(defun check-empty-runs (change nodes)
+  "An empty text run of NODES is the last of its field: a client cannot move back over it."
+  (dolist (node nodes)
+    (let* ((id (node-id node))
+           (field (and (eql 0 (node-run-length node)) (field-after change id))))
+      (when (and field (run-follows-p change id field))
+        (refuse-tree :text-run id)))))
+
+(defconstant +deepest-level+ 200
+  "The most nodes from the root of an adapter's tree to any node, both counted. AccessKit's
+time for each changed node grows with about the third power of its depth, and at some
+thousand levels its recursion exhausts the stack.")
+
+(defun check-depth (change)
+  "CHANGE when no node of the tree is deeper than +DEEPEST-LEVEL+ after it."
+  (flet ((check (node)
+           (when (< +deepest-level+ (depth-after change (node-id node)))
+             (refuse-tree :depth (node-id node)))))
+    (mapc #'check (change-nodes change))
+    (dolist (moved (moved-nodes change))
+      (mapc #'check (subtree moved (lambda (id) (new-node change id))))))
+  change)
 
 (defun check-change (change)
   "CHANGE when its nodes and the tree make a tree again. Nodes of it that no parent
@@ -380,13 +519,16 @@ leads to any more are not sent."
   (check-orphans change)
   (check-rings change)
   (check-moves change)
+  (check-runs-stay change)
   (check-focus change)
   (setf (change-lost change) (lost-nodes change)
         (change-nodes change)
         (remove-if-not (lambda (node) (stays-p change (node-id node))) (change-nodes change)))
   (let ((nodes (affected-nodes change)))
     (check-references change nodes)
-    (check-selections change nodes))
+    (check-selections change nodes)
+    (check-lines change nodes)
+    (check-empty-runs change nodes))
   change)
 
 (defun read-nodes (plist)

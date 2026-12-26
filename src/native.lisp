@@ -185,9 +185,10 @@ WITH-NATIVE has it."
          ,@body))))
 
 (defun accesskit-tree-debug (tree)
-  "Check TREE as an adapter would, make its native update, and return the text
-AccessKit writes for it (accesskit_tree_update_debug). For tests and for looking.
-The text holds everything the tree holds, values of fields included."
+  "Check TREE as an adapter would, but for its depth, which matters only to a served tree;
+make its native update, and return the text AccessKit writes for it
+(accesskit_tree_update_debug). For tests and for looking. The text holds everything the
+tree holds, values of fields included."
   (let ((change (read-tree tree)))
     (with-accesskit-float-traps
       (with-native-update (update change)
