@@ -77,6 +77,7 @@
                (:file "window")
                (:file "library-test")
                (:file "bindings-test")
+               (:file "shim-test")
                (:file "tree-test")
                (:file "refusal-test")
                (:file "adapter-test")
