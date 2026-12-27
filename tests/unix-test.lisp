@@ -118,6 +118,30 @@
       (ok (equal (list (bt:current-thread)) asked) "on the thread of the adapter")
       (ok (element "save")))))
 
+(defun blocked-signals (thread)
+  "The signals that the thread of this process with the system's number THREAD does not get, as
+a number with a bit for each."
+  (with-open-file (status (format nil "/proc/self/task/~D/status" thread))
+    (loop for line = (read-line status)
+          when (eql 0 (search "SigBlk:" line))
+            return (parse-integer line :start 7 :radix 16))))
+
+(deftest a-signal-to-the-process-does-not-reach-accesskit-s-threads
+  (let ((thread nil))
+    (with-form-adapter (adapter window :wanted (lambda ()
+                                                 (setf thread (cffi:foreign-funcall "gettid" :int))))
+      (client-comes)
+      (ok (wait-for (lambda () thread)))
+      ;; The callback has returned when the client has its answer.
+      (wake window adapter)
+      (ok (element "save"))
+      (flet ((blocked-p (signal) (logbitp (1- signal) (blocked-signals thread))))
+        (ok (blocked-p 17) "SIGCHLD")
+        (ok (blocked-p 2) "SIGINT")
+        (ok (not (blocked-p 11)) "but a fault of its own does")))
+    (ok (not (logbitp 16 (blocked-signals (cffi:foreign-funcall "gettid" :int))))
+        "and the thread that made the adapter gets signals as before")))
+
 (deftest an-error-of-the-tree-function-is-the-caller-s
   (let ((broken t) (asked 0))
     (with-form-adapter (adapter window :tree (lambda () (if broken (error "no tree today") (form-tree))) :action #'list)

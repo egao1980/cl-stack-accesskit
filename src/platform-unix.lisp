@@ -20,12 +20,33 @@ second adapter for the same window away."
   (declare (ignore window))
   nil)
 
+(defconstant +sigset-size+ 128
+  "The octets of a sigset_t in the C libraries of Linux.")
+
+;;; A new thread has the signal mask of the one that starts it. AccessKit's threads must
+;;; get no signal that is sent to the process, such as SIGCHLD: SBCL's handler passes one that
+;;; comes to a foreign thread on to a Lisp thread and leaves every signal it handles blocked
+;;; in the foreign one, SIGSEGV among them. SBCL needs that one to read special variables on
+;;; x86-64, so the next callback on the thread would end the process.
+(defmacro with-signals-kept-here (&body body)
+  "BODY, whose new threads get only the signals of their own faults and the one with which
+SBCL stops a thread for its garbage collector."
+  `(cffi:with-foreign-objects ((blocked :uint8 +sigset-size+) (before :uint8 +sigset-size+))
+     (cffi:foreign-funcall "sigfillset" :pointer blocked :int)
+     ;; SIGILL SIGTRAP SIGABRT SIGBUS SIGFPE SIGSEGV SIGUSR2 SIGSYS
+     (dolist (signal '(4 5 6 7 8 11 12 31))
+       (cffi:foreign-funcall "sigdelset" :pointer blocked :int signal :int))
+     (cffi:foreign-funcall "pthread_sigmask" :int 0 :pointer blocked :pointer before :int) ; SIG_BLOCK
+     (unwind-protect (progn ,@body)
+       (cffi:foreign-funcall "pthread_sigmask" :int 2 :pointer before :pointer (cffi:null-pointer) :int))))
+
 (defun make-native-adapter (window userdata)
   (declare (ignore window))
-  (cl-stack-accesskit.ffi:accesskit-unix-adapter-new
-   (cffi:callback tree-owed) userdata
-   (cffi:callback action-wanted) userdata
-   (cffi:callback client-gone) userdata))
+  (with-signals-kept-here
+      (cl-stack-accesskit.ffi:accesskit-unix-adapter-new
+       (cffi:callback tree-owed) userdata
+       (cffi:callback action-wanted) userdata
+       (cffi:callback client-gone) userdata)))
 
 (defun update-native-adapter (native)
   "Let the library ask UPDATE-WANTED for the update."
