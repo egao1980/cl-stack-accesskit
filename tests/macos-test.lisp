@@ -88,18 +88,17 @@
     (with-window (window)
       (setf adapter (ak:make-accesskit-adapter
                      window :tree #'form-tree
-                            :action (lambda (request)
-                                      (push (list request (bt:current-thread)) requests)
-                                      (setf inside (list (misuse (update adapter :focus 3))
-                                                         (misuse (ak:update-accesskit-window-focus adapter t))
-                                                         (misuse (ak:free-accesskit-adapter adapter))))
-                                      (error "no click today"))))
+                     :action (lambda (request)
+                               (push (list request (bt:current-thread)) requests)
+                               (setf inside (list (misuse (update adapter :focus 3))
+                                                  (misuse (ak:update-accesskit-window-focus adapter t))
+                                                  (misuse (ak:free-accesskit-adapter adapter))))
+                               (error "no click today"))))
       (unwind-protect
            (with-pool
              (send (element window "save") "accessibilityPerformPress" :int)
              (destructuring-bind (&optional request thread) (first requests)
-               (ok (eq :click (getf request :action)) (princ-to-string request))
-               (ok (eql 2 (getf request :target)))
+               (ok (equal '(:action :click :node 2) request) (princ-to-string request))
                (ok (eq thread (bt:current-thread)) "on the thread of the window"))
              (ok (equal '(:busy :busy :busy) inside) "where the adapter cannot be used")
              (ok (equal "no click today" (princ-to-string (ak:accesskit-adapter-last-error adapter))) "its error is kept")
