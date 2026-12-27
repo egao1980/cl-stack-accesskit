@@ -40,7 +40,7 @@
 ;; Runs a process on a private Windows desktop, so that a test with a UI Automation client cannot
 ;; take the focus of the person at the machine. It needs no AccessKit. Windows and SBCL only.
 (defsystem "cl-stack-accesskit/desktop"
-  :version "0.24.0.0"
+  :version "0.24.0.1"
   :description "Run a command on a private Windows desktop and watch that it never comes to the front of ours"
   :depends-on ("cffi")
   :pathname "desktop"

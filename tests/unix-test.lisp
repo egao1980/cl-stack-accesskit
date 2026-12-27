@@ -196,7 +196,7 @@ a number with a bit for each."
   (with-form-adapter (adapter window)
     (flet ((send (index)
              (ak:update-accesskit-adapter
-              adapter (lambda () (list :nodes (list (node 5 :slider :numeric-value (mod index 11))))))))
+              adapter (lambda () (list :nodes (list (node 5 :slider :author-id "volume" :numeric-value (mod index 11))))))))
       (let* ((done nil)
              (other (bt:make-thread (lambda ()
                                       (unwind-protect (loop repeat 15 do (client "on") (client "off"))
