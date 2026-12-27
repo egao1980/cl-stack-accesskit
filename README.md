@@ -33,7 +33,7 @@ standard library compiled in: see [NOTICE](NOTICE) and [LICENSES/](LICENSES/ORIG
 | OS | Arch | Interface of the system | State |
 |----|------|------|-------|
 | windows | amd64 | UI Automation | library linked by `scripts/build-accesskit.ps1` |
-| linux | amd64 | AT-SPI, over D-Bus | library linked by `scripts/build-accesskit.sh`; the published one needs glibc 2.35 or newer |
+| linux | amd64 | AT-SPI, over D-Bus | library linked by `scripts/build-accesskit.sh`; the published one needs glibc 2.34 or newer |
 | darwin | arm64 | NSAccessibility | works with a library you link with `scripts/build-accesskit.sh`; none is published ([#4](https://github.com/egao1980/cl-stack-accesskit/issues/4)) |
 | linux | arm64 | none | not in the archive |
 | windows | arm64 | none | in the archive; its files are pinned in the script, nothing builds or ships them |
