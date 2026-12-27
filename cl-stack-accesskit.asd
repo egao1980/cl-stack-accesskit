@@ -30,6 +30,22 @@
   ;; Overlays: lib/<os>-<arch>/ per platform, from the :native-library component.
   :properties (:cl-repo (:provides ("cl-stack-accesskit"))))
 
+;; Runs a process on a private Windows desktop, so that a test with a UI Automation client cannot
+;; take the focus of the person at the machine. It needs no AccessKit. Windows and SBCL only.
+(defsystem "cl-stack-accesskit/desktop"
+  :version "0.24.0.0"
+  :description "Run a command on a private Windows desktop and watch that it never comes to the front of ours"
+  :depends-on ("cffi")
+  :pathname "desktop"
+  :serial t
+  :components ((:file "package")
+               (:module "windows"
+                :pathname ""
+                :serial t
+                :if-feature (:and :os-windows :x86-64 :sbcl)
+                :components ((:file "native")
+                             (:file "desktop")))))
+
 ;; The binding generator: a development tool, loaded by the tests and by whoever
 ;; refreshes src/bindings.lisp. cl-stack-accesskit does not load it.
 (defsystem "cl-stack-accesskit/generator"
