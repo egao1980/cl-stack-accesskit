@@ -102,6 +102,15 @@
                     (unless (symbol-call :rove :run c)
                       (error "tests failed for ~A" (component-name c)))))
 
+;; Linux only, by hand: some minutes of clients that come and go.
+(defsystem "cl-stack-accesskit/stress-tests"
+  :depends-on ("cl-stack-accesskit/tests")
+  :pathname "tests"
+  :components ((:file "stress-test"))
+  :perform (test-op (o c)
+                    (unless (symbol-call :rove :run c)
+                      (error "tests failed for ~A" (component-name c)))))
+
 ;; For a platform without a library, such as linux-arm64, where the tests above cannot run.
 (defsystem "cl-stack-accesskit/unsupported-tests"
   :depends-on ("cl-stack-accesskit" (:version "rove" "0.15.1"))

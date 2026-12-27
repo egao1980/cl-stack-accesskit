@@ -61,6 +61,16 @@ jobs:
         with:
           server: ${{ endsWith(matrix.leg, 'wayland') && 'wayland' || 'x11' }}
           packages: at-spi2-core python3-gi gir1.2-atspi-2.0
+      # A crash leaves a core file, whose threads the last step prints.
+      - name: Keep the core of a process that crashes
+        if: ${{ startsWith(matrix.leg, 'linux') && runner.environment == 'github-hosted' }}
+        run: |
+          sudo sysctl -w kernel.core_pattern=/tmp/core.%e.%p
+          pid=$$
+          while [[ "$pid" -gt 1 ]]; do
+            sudo prlimit --pid "$pid" --core=unlimited:unlimited
+            pid="$(ps -o ppid= -p "$pid" | tr -d ' ')"
+          done
       - uses: egao1980/cl-repository/.github/actions/setup-lisp@main
       - uses: egao1980/cl-repository/.github/actions/ci@main
         with:
@@ -69,3 +79,13 @@ jobs:
         with:
           phase: test
           system: ${{ inputs.system }}
+      - name: Where it crashed
+        if: ${{ failure() && startsWith(matrix.leg, 'linux') && runner.environment == 'github-hosted' }}
+        run: |
+          ls -l /tmp/core.* || exit 0
+          command -v gdb || { echo "no gdb on this image"; exit 0; }
+          for core in /tmp/core.*; do
+            program="$(file "$core" | sed -n "s/.*execfn: '\([^']*\)'.*/\1/p")"
+            sudo gdb -batch -nx -ex 'p $_siginfo' -ex 'info registers' -ex 'x/6i $pc' -ex 'bt 25' \
+              -ex 'info threads' -ex 'thread apply all bt 12' "$program" "$core" 2>&1 | cut -c1-240 | head -400
+          done
