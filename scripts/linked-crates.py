@@ -13,7 +13,8 @@ shows that it is there:
   debug      only the debug information of the linked objects has such a path: code
              of it was compiled into another crate, and may be left out by the linker
 
-The crates without any of them are named at the end.
+The crates without any of them are named at the end, then what came with the Rust
+standard library: its commit, and the crates of its own that symbols or paths show.
 """
 import re
 import sys
@@ -26,6 +27,15 @@ def read(name):
 
 def crates_of_paths(text):
     return set(re.findall(r"registry/src/[^/\s]+/([A-Za-z0-9_-]+?)-(\d+\.\d+\.\d+[^/\s]*)", text))
+
+
+def of_the_standard_library(library, debug, count):
+    for commit in sorted(set(re.findall(r"/rustc/([0-9a-f]{40})", library + debug))):
+        print(f"std commit\t{commit}\t{'path' if commit in library else 'debug'}")
+    crate = r"/rust/deps/([A-Za-z0-9_-]+?)-(\d+\.\d+\.\d+[^/\s]*)"
+    for name, version in sorted(set(re.findall(crate, library + debug))):
+        place = "path" if f"/rust/deps/{name}-{version}" in library else "debug"
+        print(f"std crate {name}\t{version}\tsymbols:{count.get(name.replace('-', '_'), 0)} {place}")
 
 
 def main(symbols_file, strings_file, debug_file, lock_file):
@@ -70,6 +80,7 @@ def main(symbols_file, strings_file, debug_file, lock_file):
             absent.append(f"{name} {version}")
     print("no evidence:", ", ".join(absent))
     print("not in the lock file:", ", ".join(sorted(f"{n} {v}" for n, v in (paths | debug) - set(packages))) or "none")
+    of_the_standard_library(read(strings_file), read(debug_file), count)
 
 
 main(*sys.argv[1:])
