@@ -70,10 +70,16 @@ desktop's focus does not move."
   (user32 "SendMessageW" :int64 :pointer (cffi:make-pointer window) :uint32 message
           :uint64 0 :int64 parameter))
 
-(defun wake (window)
+(defun wake (window &optional adapter)
   "Ask WINDOW for its UI Automation root, as Windows does for a client
 (WM_GETOBJECT with UiaRootObjectId). This activates the adapter without a client."
+  (declare (ignore adapter))
   (send-message window #x3D -25))
+
+(defun first-tree-error (window adapter)
+  "The error of the tree function when the first client comes, or NIL."
+  (wake window)
+  (ak:accesskit-adapter-last-error adapter))
 
 (defun window-procedure (window)
   (user32 "GetWindowLongPtrW" :int64 :pointer (cffi:make-pointer window) :int -4))
@@ -94,9 +100,6 @@ desktop's focus does not move."
     (loop until (zerop (user32 "PeekMessageW" :int :pointer message :pointer (cffi:null-pointer)
                                                    :uint32 0 :uint32 0 :uint32 1))
           do (user32 "DispatchMessageW" :int64 :pointer message))))
-
-(defun seconds ()
-  (/ (get-internal-real-time) internal-time-units-per-second))
 
 (defun pump-until (predicate &key (seconds 20))
   "Run the message loop until PREDICATE is true or SECONDS have passed. What

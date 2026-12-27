@@ -2,10 +2,11 @@
 
 ;;; The native library. The ASDF component (:native-library "accesskit" ...) of the
 ;;; system loads it from $CL_STACK_ACCESSKIT_NATIVE, native/ or lib/<pair>/. That
-;;; component is optional, so a missing file is only a warning there. The last
-;;; form of this file turns it into ACCESSKIT-LIBRARY-NOT-FOUND with the same
-;;; search LOAD-ACCESSKIT-LIBRARY runs. The library is always opened by an absolute
-;;; path, never through the system search path.
+;;; component is optional and says nothing about a missing file. On Windows the last
+;;; form of this file signals ACCESSKIT-LIBRARY-NOT-FOUND for it, with the same search
+;;; LOAD-ACCESSKIT-LIBRARY runs. Elsewhere the package loads without the library, and
+;;; MAKE-ACCESSKIT-ADAPTER says :LIBRARY-MISSING. The library is always opened by an
+;;; absolute path, never through the system search path.
 
 (defvar *loaded-library* nil
   "The library file LOAD-ACCESSKIT-LIBRARY loaded, when the ASDF component loaded none.")
@@ -18,10 +19,20 @@
   "The overlay directory of this platform, relative to the system: \"lib/<pair>/\"."
   (format nil "lib/~A/" (accesskit-platform)))
 
+(defparameter *library-platforms* '("windows-amd64" "darwin-arm64" "linux-amd64")
+  "The overlay pairs that AccessKit has a library for. On the others MAKE-ACCESSKIT-ADAPTER
+says :UNSUPPORTED-PLATFORM.")
+
 (defun accesskit-library-path ()
   "The truename of the AccessKit library file that is loaded, or NIL."
   (or (asdf-native:library-loaded-path "cl-stack-accesskit" "accesskit")
       *loaded-library*))
+
+(defun library-problem ()
+  "Why no adapter can be made without a look at the window, a reason of
+ACCESSKIT-ADAPTER-ERROR, or NIL."
+  (cond ((not (member (accesskit-platform) *library-platforms* :test #'equal)) :unsupported-platform)
+        ((null (accesskit-library-path)) :library-missing)))
 
 (defun search-directories (directory)
   "DIRECTORY alone when given, else the three places of the contract in order."
@@ -94,7 +105,9 @@ other than the loaded one: ACCESSKIT-LIBRARY-ALREADY-LOADED."
             :report "Go on without the AccessKit library."
             (return nil)))))))
 
-;; At ASDF load: the component found no library, so search as
-;; LOAD-ACCESSKIT-LIBRARY does and signal what it signals.
-(unless (accesskit-library-path)
+;; At ASDF load, when the component loaded no library: one that is there but could not
+;; be loaded is an error everywhere, one that is not there only on Windows.
+(when (and (eq :library-missing (library-problem))
+           (or (equal "windows-amd64" (accesskit-platform))
+               (find-accesskit-library nil)))
   (load-accesskit-library))

@@ -1,6 +1,8 @@
 # Link the AccessKit shared library (overlay) + publish via cl-repository reusable workflow.
-# Three overlays: linux-amd64, darwin-arm64, windows-amd64. There is no linux-arm64:
-# AccessKit's release has no library for it.
+# Two overlays: windows-amd64 and linux-amd64. darwin-arm64 is built only by hand, with
+# the input macos_overlay, which stays false until the licences of its crates are settled:
+# egao1980/cl-stack-accesskit#4. There is no linux-arm64: AccessKit's release has no
+# library for it.
 name: Publish OCI Package
 
 on:
@@ -16,6 +18,11 @@ on:
         description: "OCI registry (default: ghcr.io)"
         required: false
         default: "ghcr.io"
+      macos_overlay:
+        description: "Ship the macOS library too. NOT before egao1980/cl-stack-accesskit#4 is settled: licence texts are missing"
+        required: false
+        type: boolean
+        default: false
 
 jobs:
   # macOS: self-hosted first, hosted when the Mac is away or for a fork's pull
@@ -39,6 +46,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.ver.outputs.version }}
+      legs: ${{ steps.legs.outputs.legs }}
     steps:
       - uses: actions/checkout@v5
       - id: ver
@@ -54,24 +62,29 @@ jobs:
           [ -n "$V" ] || { echo "could not resolve package version" >&2; exit 1; }
           echo "version=$V" >> "$GITHUB_OUTPUT"
           echo "package version=$V"
+      # What is built is what is shipped. A tag has no inputs: it never ships macOS.
+      - id: legs
+        shell: bash
+        env:
+          MACOS_OVERLAY: ${{ github.event_name == 'workflow_dispatch' && inputs.macos_overlay }}
+        run: |
+          # The older image for Linux on purpose: see MAX_GLIBC below.
+          linux='{"os":"linux","arch":"amd64","runner":"ubuntu-22.04"}'
+          windows='{"os":"windows","arch":"amd64","runner":"windows-latest"}'
+          macos='{"os":"darwin","arch":"arm64","runner":"macos-latest"}'
+          legs="$linux,$windows"
+          if [[ "$MACOS_OVERLAY" == true ]]; then
+            echo "::warning::the macOS library is built and shipped: egao1980/cl-stack-accesskit#4 must be settled"
+            legs="$legs,$macos"
+          fi
+          echo "legs=[$legs]" | tee -a "$GITHUB_OUTPUT"
 
   build:
     needs: [route, resolve-version]
     strategy:
       fail-fast: false
       matrix:
-        include:
-          # The older image on purpose: the library then asks for no newer
-          # glibc than 2.35.
-          - os: linux
-            arch: amd64
-            runner: ubuntu-22.04
-          - os: darwin
-            arch: arm64
-            runner: macos-latest
-          - os: windows
-            arch: amd64
-            runner: windows-latest
+        include: ${{ fromJSON(needs.resolve-version.outputs.legs) }}
 
     runs-on: ${{ fromJSON(needs.route.outputs.map)[matrix.runner] || matrix.runner }}
     steps:
@@ -84,6 +97,7 @@ jobs:
         shell: bash
         env:
           PACKAGE_VERSION: ${{ needs.resolve-version.outputs.version }}
+          MAX_GLIBC: "2.35"
         run: |
           ./scripts/build-accesskit.sh
           mkdir -p native-bundle

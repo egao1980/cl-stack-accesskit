@@ -29,22 +29,22 @@
 (deftest an-adapter-is-made-and-freed
   (with-window (window)
     (let* ((before (adapter-count))
-           (procedure (window-procedure window))
+           #+windows (procedure (window-procedure window))
            (adapter (ak:make-accesskit-adapter window :tree #'form-tree :action #'list)))
       (ok (typep adapter 'ak:accesskit-adapter))
       (ok (eql window (ak:accesskit-adapter-window adapter)))
       (ok (null (ak:accesskit-active-p adapter)) "nobody has asked yet")
       (ok (null (ak:accesskit-adapter-last-error adapter)))
       (ok (= (1+ before) (adapter-count)))
-      (ok (/= procedure (window-procedure window)) "it stands before the window's procedure")
+      #+windows (ok (/= procedure (window-procedure window)) "it stands before the window's procedure")
       (ok (eq t (ak:free-accesskit-adapter adapter)))
       (ok (ak:accesskit-adapter-freed-p adapter))
-      (ok (= procedure (window-procedure window)) "which is back after the end")
+      #+windows (ok (= procedure (window-procedure window)) "which is back after the end")
       (ok (= before (adapter-count)))
       (ok (null (ak:free-accesskit-adapter adapter)) "twice is nothing")
       (ok (null (ak:accesskit-active-p adapter)))
       (ak:with-accesskit-adapter (again window :tree #'form-tree :action #'list)
-        (ok (not (zerop (wake window))) "the window can have another one afterwards")
+        (ok (not (zerop (wake window again))) "the window can have another one afterwards")
         (ok (ak:accesskit-active-p again))))))
 
 (deftest the-macro-frees-on-every-exit
@@ -61,36 +61,63 @@
       (ok (ak:accesskit-adapter-freed-p kept))
       (ok (= before (adapter-count))))))
 
+(deftest what-a-window-must-be-told-is-refused-or-done
+  (with-form-adapter (adapter window)
+    (ok (eq #+windows nil #-windows t (ak:update-accesskit-window-focus adapter t)) "NIL where the system does it")
+    (ok (eq #+windows nil #-windows t (ak:update-accesskit-window-focus adapter nil)))
+    (ok (eq #+linux t #-linux nil (ak:update-accesskit-window-bounds adapter '(0 0 420 330) '(10 20 410 320))))
+    (ok (equal '(:outer 5) (handler-case (ak:update-accesskit-window-bounds adapter 5 '(0 0 1 1))
+                             (ak:accesskit-invalid-node (condition)
+                               (list (ak:accesskit-invalid-node-property condition) (type-error-datum condition))))))
+    (ok (typep (condition-from (ak:update-accesskit-window-bounds adapter '(0 0 1 1) '(0 0 1))) 'type-error))
+    (ok (eq :wrong-thread (elsewhere (lambda () (misuse (ak:update-accesskit-window-focus adapter t))))))
+    (ok (eq :wrong-thread (elsewhere (lambda () (misuse (ak:update-accesskit-window-bounds adapter '(0 0 1 1) '(0 0 1 1)))))))
+    (ok (null (ak:accesskit-active-p adapter)) "none of it needs a client")
+    (ak:free-accesskit-adapter adapter)
+    (ok (eq :freed (misuse (ak:update-accesskit-window-focus adapter t))))
+    (ok (null (handler-bind ((ak:accesskit-adapter-error #'continue))
+                (ak:update-accesskit-window-focus adapter t))))))
+
+(defun try-to-make (window)
+  (ak:make-accesskit-adapter window :tree #'form-tree :action #'list))
+
+#+windows
 (deftest what-accesskit-would-end-the-process-for-is-an-error
-  (flet ((make (window) (ak:make-accesskit-adapter window :tree #'form-tree :action #'list)))
-    (let ((before (adapter-count)) (gone (make-window)) (shown (make-window :x -20000)))
-      (destroy-window gone)
-      (ok (eq :no-window (misuse (make gone))) "a window that is gone")
-      (ok (eq :other-process (misuse (make (cffi:pointer-address (user32 "GetDesktopWindow" :pointer)))))
-          "a window of another process")
-      (unwind-protect (progn (show-window shown)
-                             (ok (eq :window-visible (misuse (make shown))) "a window that is visible already"))
-        (destroy-window shown))
-      (with-window (window)
-        (ok (eq :wrong-thread (elsewhere (lambda () (misuse (make window))))) "a window of another thread")
-        (ak:with-accesskit-adapter (adapter window :tree #'form-tree :action #'list)
-          (ok (eq :window-has-adapter (misuse (make window))) "a second adapter")
-          (ok (not (ak:accesskit-adapter-freed-p adapter)) "the first one stays"))
-        (ok (typep (condition-from (ak:make-accesskit-adapter window :tree 5 :action #'list)) 'type-error))
-        (ok (typep (condition-from (ak:make-accesskit-adapter window :tree #'form-tree)) 'error) "both functions are needed")
-        (ok (typep (condition-from (make nil)) 'type-error)))
-      (ok (null (handler-bind ((ak:accesskit-adapter-error #'continue)) (make gone))) "CONTINUE makes none")
-      (ok (= before (adapter-count))))))
+  (let ((before (adapter-count)) (gone (make-window)) (shown (make-window :x -20000)))
+    (destroy-window gone)
+    (ok (eq :no-window (misuse (try-to-make gone))) "a window that is gone")
+    (ok (eq :other-process (misuse (try-to-make (cffi:pointer-address (user32 "GetDesktopWindow" :pointer)))))
+        "a window of another process")
+    (unwind-protect (progn (show-window shown)
+                      (ok (eq :window-visible (misuse (try-to-make shown))) "a window that is visible already"))
+      (destroy-window shown))
+    (ok (null (handler-bind ((ak:accesskit-adapter-error #'continue)) (try-to-make gone))) "CONTINUE makes none")
+    (ok (= before (adapter-count)))))
+
+(deftest a-window-has-one-adapter-made-with-both-functions
+  (let ((before (adapter-count)))
+    (with-window (window)
+      #-linux (ok (eq :wrong-thread (elsewhere (lambda () (misuse (try-to-make window))))) "a window of another thread")
+      (ak:with-accesskit-adapter (adapter window :tree #'form-tree :action #'list)
+        (ok (eq :window-has-adapter (misuse (try-to-make window))) "a second adapter")
+        (ok (null (handler-bind ((ak:accesskit-adapter-error #'continue)) (try-to-make window))) "CONTINUE makes none")
+        (ok (not (ak:accesskit-adapter-freed-p adapter)) "the first one stays"))
+      (ok (typep (condition-from (ak:make-accesskit-adapter window :tree 5 :action #'list)) 'type-error))
+      (ok (typep (condition-from (ak:make-accesskit-adapter window :tree #'form-tree)) 'error) "both functions are needed")
+      (ok (typep (condition-from (ak:make-accesskit-adapter window :tree #'form-tree :action #'list :wanted 5)) 'type-error))
+      (ok (typep (condition-from (try-to-make -1)) 'type-error))
+      #-linux (ok (typep (condition-from (try-to-make nil)) 'type-error)))
+    (ok (= before (adapter-count)))))
 
 (deftest the-tree-function-is-asked-when-the-first-client-comes
   (let ((calls '()))
     (with-form-adapter (adapter window :tree (lambda () (push (bt:current-thread) calls) (form-tree)) :action #'list)
       (drain-messages)
       (ok (null calls) "not before")
-      (ok (not (zerop (wake window))) "the window answers")
+      (ok (not (zerop (wake window adapter))) "the window answers")
       (ok (equal (list (bt:current-thread)) calls) "once, on the window's thread")
       (ok (eq t (ak:accesskit-active-p adapter)))
-      (wake window)
+      (wake window adapter)
       (ok (= 1 (length calls)) "the second question is answered from what the library holds"))))
 
 (deftest without-a-client-an-update-does-nothing
@@ -104,7 +131,7 @@
 
 (deftest an-active-adapter-takes-updates
   (with-form-adapter (adapter window)
-    (wake window)
+    (wake window adapter)
     (flet ((update (&rest update) (ak:update-accesskit-adapter adapter (lambda () update))))
       (ok (eq t (update)) "NIL from the function: nothing changed")
       (ok (eq t (update :nodes (list (node 2 :button :label "Store")))) "a node")
@@ -122,7 +149,7 @@
 
 (deftest a-refused-update-sends-nothing-and-changes-nothing
   (with-form-adapter (adapter window)
-    (wake window)
+    (wake window adapter)
     (labels ((update (&rest update) (ak:update-accesskit-adapter adapter (lambda () update)))
              (refused (&rest update)
                (let ((condition (condition-of (lambda () (apply #'update update)))))
@@ -153,6 +180,9 @@
       (ok (eq t (update :nodes (list (node 30 :label :value "still there")))) "the tree is what it was"))
     (ok (quiet-counts-p))))
 
+;; On Linux the tree function runs inside UPDATE-ACCESSKIT-ADAPTER, whose caller gets the
+;; error: see unix-test.lisp.
+#-linux
 (deftest an-error-in-the-tree-function-is-kept
   (let ((broken t) (seen '()) (asked 0))
     (with-form-adapter (adapter window :tree (lambda () (if broken (error "no tree today") (form-tree)))
@@ -160,7 +190,7 @@
                                        :error-function (lambda (condition where)
                                                          (push (list (princ-to-string condition) where) seen)
                                                          (error "and again")))
-      (wake window)
+      (wake window adapter)
       (ok (equal "no tree today" (princ-to-string (ak:accesskit-adapter-last-error adapter))))
       (ok (equal '(("no tree today" :tree)) seen) "the error function gets it; an error of its own is dropped")
       (ok (ak:accesskit-active-p adapter) "a client is there")
@@ -173,7 +203,7 @@
       (ok (eq t (ak:update-accesskit-adapter adapter (lambda () (incf asked) (list :focus 3)))))
       (ok (= 1 asked)))
     (with-form-adapter (adapter window :tree (lambda () (tree '())) :action #'list)
-      (wake window)
+      (wake window adapter)
       (ok (typep (ak:accesskit-adapter-last-error adapter) 'ak:accesskit-invalid-tree) "a tree that is none is an error too"))
     (ok (quiet-counts-p))))
 
@@ -185,7 +215,7 @@
         (setf adapter (ak:make-accesskit-adapter window :tree (lambda () (try) (form-tree)) :action #'list))
         (unwind-protect
              (progn
-               (wake window)
+               (wake window adapter)
                (ok (equal '(:busy :busy) inside) "in the tree function")
                (setf inside '())
                (ok (eq t (ak:update-accesskit-adapter adapter (lambda () (try) nil))))
@@ -197,16 +227,17 @@
 (deftest an-adapter-belongs-to-its-thread-and-its-window
   (let ((window (make-window)))
     (unwind-protect
-         (let ((adapter (ak:make-accesskit-adapter window :tree #'form-tree :action #'list)))
-           (wake window)
+         (let ((adapter (try-to-make window)))
+           (wake window adapter)
            (ok (eq :wrong-thread (elsewhere (lambda () (misuse (ak:update-accesskit-adapter adapter (constantly nil)))))))
            (ok (eq :wrong-thread (elsewhere (lambda () (misuse (ak:free-accesskit-adapter adapter))))))
            (ok (eq adapter (ak:accesskit-adapter-error-adapter
                             (elsewhere (lambda () (condition-from (ak:free-accesskit-adapter adapter)))))))
            (ok (eq t (elsewhere (lambda () (ak:accesskit-active-p adapter)))) "asking is free")
            (destroy-window window)
-           (ok (null (ak:update-accesskit-adapter adapter (lambda () (error "called"))))
-               "the window is gone: nothing to do, and the function is not called")
+           ;; AccessKit has no window on Linux.
+           #-linux (ok (null (ak:update-accesskit-adapter adapter (lambda () (error "called"))))
+                       "the window is gone: nothing to do, and the function is not called")
            (ok (eq t (ak:free-accesskit-adapter adapter)) "it is still freed")
            (ok (eq :freed (misuse (ak:update-accesskit-adapter adapter (constantly nil)))))
            (ok (null (handler-bind ((ak:accesskit-adapter-error #'continue))
@@ -215,7 +246,7 @@
 
 (deftest a-thousand-updates-leave-nothing-behind
   (with-form-adapter (adapter window)
-    (wake window)
+    (wake window adapter)
     (ok (loop for index from 1 to 1000
               always (eq t (ak:update-accesskit-adapter
                             adapter

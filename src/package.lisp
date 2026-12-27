@@ -48,4 +48,6 @@
    #:accesskit-adapter-window
    #:accesskit-adapter-freed-p
    #:accesskit-adapter-last-error
-   #:accesskit-live-counts))
+   #:accesskit-live-counts
+   #:update-accesskit-window-focus
+   #:update-accesskit-window-bounds))

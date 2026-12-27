@@ -19,7 +19,6 @@ with the restart CONTINUE (return the library's version)."
           :report "Use the loaded AccessKit library.")))
     actual))
 
-;; At ASDF load. After CONTINUE from ACCESSKIT-LIBRARY-NOT-FOUND there is no
-;; library to ask.
+;; At ASDF load, when a library is loaded.
 (when (accesskit-library-path)
   (check-accesskit-version))

@@ -9,7 +9,12 @@ self-drawn backend of `ui-protocol`, a voice for screen readers. Applications do
 not call it: they use `ui-protocol`. It is for people who write or debug a UI
 backend.
 
-**Status:** Windows x86-64 with SBCL. The only overlay built and published is `windows-amd64`; Linux and macOS are not built.
+**Status:** Windows x86-64, macOS arm64 and Linux x86-64, with SBCL. The published
+overlays are `windows-amd64` and `linux-amd64`. **There is none for macOS**: the licence
+texts of some Rust crates in that library are not settled
+([#4](https://github.com/egao1980/cl-stack-accesskit/issues/4)), so the package may not
+ship it. On macOS and on Linux arm64 the package loads without a library and says that it
+has no adapter.
 
 The Lisp code is MIT. The bundled library is AccessKit (Apache-2.0 or MIT, parts
 derived from Chromium under BSD 3-clause) with other Rust crates and the Rust
@@ -18,23 +23,33 @@ standard library compiled in: see [NOTICE](NOTICE) and [LICENSES/](LICENSES/ORIG
 | | |
 |--|--|
 | ASDF | `cl-stack-accesskit` (and `cl-stack-accesskit/generator`, a development tool, and `cl-stack-accesskit/desktop`, for tests with a UI Automation client) |
-| Version | `0.24.0.0`: AccessKit's C bindings 0.24.0 plus the package revision |
-| GHCR | `ghcr.io/egao1980/cl-systems/cl-stack-accesskit:0.24.0.0` |
-| Tracks | [egao1980/cl-stack#1240](https://github.com/egao1980/cl-stack/issues/1240) (slice UI5) |
+| Version | `0.24.0.1`: AccessKit's C bindings 0.24.0 plus the package revision |
+| GHCR | `ghcr.io/egao1980/cl-systems/cl-stack-accesskit:0.24.0.1` |
+| Tracks | [egao1980/cl-stack#1240](https://github.com/egao1980/cl-stack/issues/1240) (slice UI5, Windows), [#1241](https://github.com/egao1980/cl-stack/issues/1241) (slice UI6, macOS and Linux) |
 | Contract | [ui.md, "Self-drawn backend on Impeller (UI)"](https://github.com/egao1980/cl-stack/blob/main/docs/capabilities/ui.md#self-drawn-backend-on-impeller-ui) |
 
 ## Platforms
 
-| OS | Arch | State |
-|----|------|-------|
-| windows | amd64 | library linked by `scripts/build-accesskit.ps1` |
-| windows | arm64 | in the archive; its files are pinned in the script, nothing builds or ships them |
-| linux | amd64 | the same |
-| darwin | arm64, amd64 | the same |
-| linux | arm64 | not in the archive |
+| OS | Arch | Interface of the system | State |
+|----|------|------|-------|
+| windows | amd64 | UI Automation | library linked by `scripts/build-accesskit.ps1` |
+| linux | amd64 | AT-SPI, over D-Bus | library linked by `scripts/build-accesskit.sh`; the published one needs glibc 2.34 or newer |
+| darwin | arm64 | NSAccessibility | works with a library you link with `scripts/build-accesskit.sh`; none is published ([#4](https://github.com/egao1980/cl-stack-accesskit/issues/4)) |
+| linux | arm64 | none | not in the archive |
+| windows | arm64 | none | in the archive; its files are pinned in the script, nothing builds or ships them |
+| darwin | amd64 | none | the same |
 
-The binding declares the functions of the header for macOS and Unix too. Nothing
-calls them yet.
+**Without a library** the package loads on macOS and Linux without a warning, and
+`make-accesskit-adapter` signals `accesskit-adapter-error`; its restart `continue` returns
+`NIL`. The reason says what can be done:
+
+- `:library-missing`: AccessKit has a library for this platform and none is loaded. Link it
+  in a checkout with `scripts/build-accesskit.sh`, then set `CL_STACK_ACCESSKIT_NATIVE` to
+  its directory before the package is loaded, or call `(load-accesskit-library :directory …)` later.
+- `:unsupported-platform`: AccessKit has none.
+
+On Windows the library belongs to the package: loading without it signals
+`accesskit-library-not-found`.
 
 ## How the library is made
 
@@ -57,10 +72,16 @@ from the static library of the same release archive, with the C runtime inside.
 It needs the C++ build tools of Visual Studio. `scripts/fetch-accesskit.ps1`, which
 it calls, is the only thing that downloads.
 
+On macOS and Linux `scripts/build-accesskit.sh` does the same with the system's C
+compiler, from the static library for that system: `lib/darwin-arm64/libaccesskit.dylib`
+and `lib/linux-amd64/libaccesskit.so`. It checks the exports and what the library needs:
+only the system's own on macOS, `libc.so.6` and `libgcc_s.so.1` on Linux. With
+`LINKED_CRATES=1` it prints the Rust crates that are linked in, for `LICENSES/`.
+
 ## Use
 
 ```lisp
-(asdf:load-system "cl-stack-accesskit")   ; loads the library and checks its version
+(asdf:load-system "cl-stack-accesskit")   ; loads the library, when there is one, and checks its version
 
 (cl-stack-accesskit:with-accesskit-adapter
     (adapter hwnd                         ; an integer; the window was never visible
@@ -102,6 +123,35 @@ it calls, is the only thing that downloads.
   `:label` node are its `:value`; with only a `:label` it has no name for a client.
 - One fault of AccessKit cannot be guarded here: a client that sets a text with half a
   surrogate pair in it ends the process.
+
+### What differs between the systems
+
+The functions are the same everywhere.
+
+| | Windows | macOS | Linux |
+|--|--|--|--|
+| The window | HWND as an integer; never visible yet | pointer to an NSWindow as an integer, with a content view | any 64-bit number, or `NIL`: AccessKit asks for none |
+| The adapter's thread | the window's | the main thread | the one that made it |
+| `:tree` is called | when the first client comes, on the adapter's thread | the same | inside `update-accesskit-adapter`, on the adapter's thread |
+| `:wanted` is called | never | never | when a client comes, on a thread of AccessKit |
+| `:action` is called | on a thread of Windows | on the main thread, inside the client's question: the adapter cannot be used there (`:busy`) | on a thread of AccessKit |
+| `update-accesskit-window-focus` | `NIL`: Windows knows | `T`: call it when the window gets or loses the keyboard | `T`: the same |
+| `update-accesskit-window-bounds` | `NIL` | `NIL` | `T`: call it when the window moves, under X11. Wayland does not tell a program where its window is |
+| `accesskit-active-p` | stays true | stays true | false again when the last client goes |
+
+- **Linux: give `:wanted`.** It says that a client waits. Wake the adapter's thread, for
+  example with an event, and have it call `update-accesskit-adapter`: that sends the whole
+  tree first, whatever the function you give it. Without this a client sees nothing until
+  the next update of the program.
+- **Linux: without the focus of the window no element has the focus** for a client.
+- **macOS: AccessKit adds a method to the class of the window**, once for each class. It
+  hands the question for the focused element on to the content view, because SDL leaves the
+  keyboard focus on the window. The method stays until the process ends. A window of the
+  class without an adapter answers as before. AppKit's own classes are left alone.
+- **Linux: the threads of AccessKit get no signal of the process.** SBCL leaves `SIGSEGV`
+  blocked in a foreign thread that got one, and the next callback there would end the
+  process. `make-accesskit-adapter` blocks the signals while AccessKit starts its threads.
+
 The tables of the format, the conditions and the rules of ownership are in the
 contract named above.
 
@@ -123,7 +173,23 @@ file is not the generator's output.
 cl-repo.cmd test
 ```
 
-They need a desktop session, PowerShell 7 (`pwsh`) for the UI Automation client in a
+macOS and Linux run in GitHub Actions, by hand:
+
+```
+gh workflow run platforms.yml -f 'legs=["linux-amd64-x11","darwin-arm64-hosted"]'
+```
+
+- On Linux the client is a second process, `tests/atspi-client.py`, which asks over AT-SPI
+  under a virtual display. It needs `at-spi2-core`, `python3-gi` and `gir1.2-atspi-2.0`.
+- On macOS the tests ask the view of their own window, in their own process. A client in
+  another process needs a permission of the person, so none has run.
+- `cl-stack-accesskit/sdl-tests` does it with a window of `cl-stack-sdl3`,
+  `cl-stack-accesskit/unsupported-tests` is for a system without the library (Linux arm64,
+  or `-f library=false` elsewhere), and
+  `cl-stack-accesskit/stress-tests` has clients come and go for minutes on Linux.
+- No screen reader has been tried on any system.
+
+On Windows they need a desktop session, PowerShell 7 (`pwsh`) for the UI Automation client in a
 second process, and the staged library. The windows of the tests are never shown,
 but two that become visible far outside every screen, without activation. Some
 cases start Lisp images that are meant to die.

@@ -2,7 +2,8 @@
 # macOS runs on the owner's Mac first (nothing is installed there and no window
 # is shown), Linux on hosted runners under a virtual display with a D-Bus session
 # and the accessibility bus (AT-SPI). AccessKit has no library for linux-arm64:
-# that leg is for a system that checks what the package says there.
+# that leg is for a system that checks what the package says there. The other legs run
+# that system, cl-stack-accesskit/unsupported-tests, with library=false.
 name: platforms
 
 on:
@@ -16,6 +17,15 @@ on:
         description: "Which legs, a JSON array of: linux-amd64-x11, linux-amd64-wayland, linux-arm64-x11, darwin-arm64, darwin-arm64-hosted"
         required: false
         default: '["linux-amd64-x11","darwin-arm64"]'
+      sbcl:
+        description: SBCL version on hosted runners
+        required: false
+        default: "2.6.7"
+      library:
+        description: "Link the library first; false: test the package without it"
+        required: false
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -35,8 +45,26 @@ jobs:
         with:
           mode: ${{ vars.SELF_HOSTED_MACOS }}
 
+  # Linked where publish-oci.yml links it: the Linux legs test the library as it ships.
+  link-linux:
+    if: ${{ inputs.library && contains(inputs.legs, 'linux-amd64') }}
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: Link and check the library
+        env:
+          LINKED_CRATES: "1"
+          MAX_GLIBC: "2.35"
+        run: ./scripts/build-accesskit.sh
+      - uses: actions/upload-artifact@v6
+        with:
+          name: library-linux-amd64
+          path: lib/linux-amd64/
+          retention-days: 1
+
   test:
-    needs: route
+    needs: [route, link-linux]
+    if: ${{ !cancelled() && needs.route.result == 'success' && needs.link-linux.result != 'failure' }}
     strategy:
       fail-fast: false
       matrix:
@@ -51,15 +79,34 @@ jobs:
       # 1 where nobody looks at the screen: cases that show something run there.
       - run: echo "CL_STACK_UI_MAY_SHOW=${{ runner.environment == 'github-hosted' && '1' || '0' }}" >> "$GITHUB_ENV"
       - name: Link and check the library
-        if: ${{ !startsWith(matrix.leg, 'linux-arm64') }}
+        if: ${{ inputs.library && startsWith(matrix.leg, 'darwin') }}
+        env:
+          LINKED_CRATES: ${{ runner.environment == 'github-hosted' && '1' || '' }}
         run: ./scripts/build-accesskit.sh
+      - uses: actions/download-artifact@v6
+        if: ${{ inputs.library && startsWith(matrix.leg, 'linux-amd64') }}
+        with:
+          name: library-linux-amd64
+          path: lib/linux-amd64/
       # The accessibility bus and a client for it, from the distribution.
       - uses: egao1980/cl-stack-sdl3/.github/actions/virtual-display@main
         if: startsWith(matrix.leg, 'linux')
         with:
           server: ${{ endsWith(matrix.leg, 'wayland') && 'wayland' || 'x11' }}
           packages: at-spi2-core python3-gi gir1.2-atspi-2.0
+      # A crash leaves a core file, whose threads the last step prints.
+      - name: Keep the core of a process that crashes
+        if: ${{ startsWith(matrix.leg, 'linux') && runner.environment == 'github-hosted' }}
+        run: |
+          sudo sysctl -w kernel.core_pattern=/tmp/core.%e.%p
+          pid=$$
+          while [[ "$pid" -gt 1 ]]; do
+            sudo prlimit --pid "$pid" --core=unlimited:unlimited
+            pid="$(ps -o ppid= -p "$pid" | tr -d ' ')"
+          done
       - uses: egao1980/cl-repository/.github/actions/setup-lisp@main
+        with:
+          sbcl-version: ${{ inputs.sbcl || '2.6.7' }}
       - uses: egao1980/cl-repository/.github/actions/ci@main
         with:
           phase: install
@@ -67,3 +114,17 @@ jobs:
         with:
           phase: test
           system: ${{ inputs.system }}
+      - name: Where it crashed
+        if: ${{ failure() && startsWith(matrix.leg, 'linux') && runner.environment == 'github-hosted' }}
+        run: |
+          ls -l /tmp/core.* || exit 0
+          # lldb is on GitHub's image; nothing is installed for this.
+          lldb="$(compgen -c lldb- | grep -E '^lldb-[0-9]+$' | sort -V | tail -1 || true)"
+          [[ -n "$lldb" ]] || { echo "no lldb on this image"; exit 0; }
+          for core in /tmp/core.*; do
+            program="$(file "$core" | sed -n "s/.*execfn: '\([^']*\)'.*/\1/p")"
+            "$lldb" --batch -o "target create '$program' --core '$core'" -o 'thread info' -o 'register read' \
+              -o 'disassemble --pc --count 6' -o 'thread backtrace --count 30' -o 'thread list' \
+              -o 'thread backtrace all --count 14' 2>&1 | cut -c1-240 | head -500
+            python3 -I scripts/core-signals.py "$core"
+          done
