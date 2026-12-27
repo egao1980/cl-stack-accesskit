@@ -1,27 +1,36 @@
 #!/usr/bin/env python3
 """Which Rust crates are linked into an AccessKit library, for LICENSES/.
 
-usage: linked-crates.py SYMBOLS STRINGS CARGO_LOCK
+usage: linked-crates.py SYMBOLS STRINGS DEBUG_STRINGS CARGO_LOCK
 
-SYMBOLS is the output of nm of the library linked without stripping, STRINGS
-that of strings of the stripped one, where only code that is there names a file.
-Printed for each crate of the lock file, tab-separated: name, version, how many
-symbols name it, and the versions that the paths of its source files in the
-library give ("-" for none). A generic function or a constant of a
-crate can be compiled into another one and leave neither: the crates without
-evidence are printed as well, on lines that start with "?".
+SYMBOLS is the output of nm of the library linked without stripping, STRINGS that
+of strings of the stripped library, DEBUG_STRINGS that of the one with symbols.
+Printed for each crate of the lock file, tab-separated: name, version, and what
+shows that it is there:
+
+  symbols:N  N symbols name it
+  path       the library itself has the path of one of its source files
+  debug      only the debug information of the linked objects has such a path: code
+             of it was compiled into another crate, and may be left out by the linker
+
+The crates without any of them are named at the end.
 """
 import re
 import sys
 
 
-def main(symbols_file, strings_file, lock_file):
-    with open(symbols_file, encoding="utf-8", errors="replace") as file:
-        symbols = [line.split()[-1] for line in file if line.strip()]
-    with open(strings_file, encoding="utf-8", errors="replace") as file:
-        text = file.read()
-    with open(lock_file, encoding="utf-8") as file:
-        packages = re.findall(r'\[\[package\]\]\nname = "([^"]+)"\nversion = "([^"]+)"', file.read())
+def read(name):
+    with open(name, encoding="utf-8", errors="replace") as file:
+        return file.read()
+
+
+def crates_of_paths(text):
+    return set(re.findall(r"registry/src/[^/\s]+/([A-Za-z0-9_-]+?)-(\d+\.\d+\.\d+[^/\s]*)", text))
+
+
+def main(symbols_file, strings_file, debug_file, lock_file):
+    symbols = [line.split()[-1] for line in read(symbols_file).splitlines() if line.strip()]
+    packages = re.findall(r'\[\[package\]\]\nname = "([^"]+)"\nversion = "([^"]+)"', read(lock_file))
 
     # The words that name a crate: the first one of a path. Legacy names are
     # _ZN<length><crate>..., and <crate>.. after $LT$, $u20$, $RF$ and the like
@@ -31,27 +40,36 @@ def main(symbols_file, strings_file, lock_file):
         words = set()
         start = re.match(r"_*ZN(\d+)", symbol)
         if start:
-            length = int(start.group(1))
-            words.add(symbol[start.end():start.end() + length])
+            words.add(symbol[start.end():start.end() + int(start.group(1))])
         for match in re.finditer(r"Cs[0-9A-Za-z]*_(\d+)", symbol):
-            length = int(match.group(1))
-            words.add(symbol[match.end():match.end() + length].lstrip("_"))
+            words.add(symbol[match.end():match.end() + int(match.group(1))].lstrip("_"))
         words.update(re.findall(r"(?:\$|\d_|_)([a-z][a-z0-9_]*?)\.\.", symbol))
         for word in words:
             count[word] = count.get(word, 0) + 1
 
-    paths = {}
-    for name, version in re.findall(r"registry/src/[^/\s]+/([A-Za-z0-9_-]+?)-(\d+\.\d+\.\d+[^/\s]*)/", text):
-        paths.setdefault(name, set()).add(version)
+    paths = crates_of_paths(read(strings_file))
+    debug = crates_of_paths(read(debug_file))
+    versions = {}
+    for name, version in packages:
+        versions.setdefault(name, []).append(version)
 
+    absent = []
     for name, version in sorted(packages):
-        symbols_of = count.get(name.replace("-", "_"), 0)
-        found = version in paths.get(name, set())
-        mark = "" if symbols_of or found else "? "
-        print(f"{mark}{name}\t{version}\t{symbols_of}\t{','.join(sorted(paths.get(name, set()))) or '-'}")
-    unknown = sorted(set(paths) - {name for name, _ in packages})
-    print("paths of crates that are not in the lock file:", ", ".join(
-        f"{name} {'/'.join(sorted(paths[name]))}" for name in unknown) or "none")
+        crate = (name, version)
+        evidence = []
+        if count.get(name.replace("-", "_")):
+            several = " (or another version)" if len(versions[name]) > 1 else ""
+            evidence.append(f"symbols:{count[name.replace('-', '_')]}{several}")
+        if crate in paths:
+            evidence.append("path")
+        elif crate in debug:
+            evidence.append("debug")
+        if evidence:
+            print(f"{name}\t{version}\t{' '.join(evidence)}")
+        else:
+            absent.append(f"{name} {version}")
+    print("no evidence:", ", ".join(absent))
+    print("not in the lock file:", ", ".join(sorted(f"{n} {v}" for n, v in (paths | debug) - set(packages))) or "none")
 
 
 main(*sys.argv[1:])

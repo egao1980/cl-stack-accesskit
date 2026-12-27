@@ -137,8 +137,9 @@ if [[ -n "${LINKED_CRATES:-}" ]]; then
   link "$lib.symbols"
   nm "$lib.symbols" > symbols.txt
   strings -a "$lib" > strings.txt
-  echo "==> crates (name, version, symbols, versions in paths; ? for no evidence):"
-  python3 "$ROOT/scripts/linked-crates.py" symbols.txt strings.txt "$src/Cargo.lock"
+  strings -a "$lib.symbols" > debug-strings.txt
+  echo "==> crates (what shows each of them: scripts/linked-crates.py):"
+  python3 "$ROOT/scripts/linked-crates.py" symbols.txt strings.txt debug-strings.txt "$src/Cargo.lock"
 fi
 
 # --- stage --------------------------------------------------------------------
