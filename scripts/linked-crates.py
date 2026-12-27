@@ -4,9 +4,10 @@
 usage: linked-crates.py SYMBOLS STRINGS CARGO_LOCK
 
 SYMBOLS is the output of nm of the library linked without stripping, STRINGS
-that of strings. Printed for each crate of the lock file, tab-separated: name,
-version, how many symbols name it, and the versions that the paths of its source
-files in the library give ("-" for none). A generic function or a constant of a
+that of strings of the stripped one, where only code that is there names a file.
+Printed for each crate of the lock file, tab-separated: name, version, how many
+symbols name it, and the versions that the paths of its source files in the
+library give ("-" for none). A generic function or a constant of a
 crate can be compiled into another one and leave neither: the crates without
 evidence are printed as well, on lines that start with "?".
 """
@@ -40,7 +41,7 @@ def main(symbols_file, strings_file, lock_file):
             count[word] = count.get(word, 0) + 1
 
     paths = {}
-    for name, version in re.findall(r"registry/src/[^/]+/([A-Za-z0-9_-]+?)-(\d+\.\d+\.\d+[^/]*)/", text):
+    for name, version in re.findall(r"registry/src/[^/\s]+/([A-Za-z0-9_-]+?)-(\d+\.\d+\.\d+[^/\s]*)/", text):
         paths.setdefault(name, set()).add(version)
 
     for name, version in sorted(packages):
