@@ -73,14 +73,3 @@
         ;; #xC0000409: how a Rust panic with panic=abort ends on Windows.
         do (ok (and (eql #xC0000409 exit) (search "READY" output) (search message output) (not (search "DONE" output)))
                what)))
-
-#+(and windows x86-64 sbcl)
-(deftest a-process-may-end-with-an-adapter-and-a-client
-  (multiple-value-bind (exit output)
-      (run-child "(let ((window (make-window)))
-  (ak:make-accesskit-adapter window :tree #'form-tree :action #'list)
-  (attach window)
-  (print (ask \"dump\" \"root\")))")
-    (ok (eql 0 exit))
-    (ok (search "Settings" output))
-    (ok (search "DONE" output))))

@@ -1,13 +1,10 @@
 (in-package #:cl-stack-accesskit/tests)
 
 ;;; What a UI Automation client sees and does: tests/uia-client.ps1 in a second
-;;; process, which looks at this process's window and at nothing else.
+;;; process, which looks at this process's window and at nothing else. Both are on a
+;;; private desktop (client-cases).
 
 (teardown (stop-client))
-
-(defun element (id)
-  "Find the element with the author id ID and keep it in the client under that name."
-  (ask "find" id id))
 
 (defvar *requests* '() "(request . thread) of every action, newest first.")
 
@@ -70,9 +67,9 @@
     (ok (equal '(:action :set-value :node 5 :numeric-value 7d0) (car (last (requests)))))
     (ok (quiet-counts-p) "every request was freed")))
 
-;; SetFocus always brings the window to the front of the desktop, a hidden one too. So this
-;; runs only when a person at the machine asked for it, and the client refuses the command
-;; otherwise.
+;; SetFocus always brings the window to the front of its desktop, a hidden one too. So this
+;; runs only when a person at the machine asked for it, on the private desktop as every case
+;; here, and the client refuses the command otherwise.
 (deftest a-client-sets-the-focus
   (if (equal (uiop:getenv "CL_STACK_ACCESSKIT_FOCUS_TEST") "1")
       (with-client-form (adapter window)
@@ -80,7 +77,7 @@
         (requests)
         (ok (eq t (ask "set-focus" "name")))
         (ok (equal '((:action :focus :node 4)) (requests))))
-      (skip "it takes the focus of the desktop: set CL_STACK_ACCESSKIT_FOCUS_TEST to 1 to run it")))
+      (skip "it asks for the focus: set CL_STACK_ACCESSKIT_FOCUS_TEST to 1 to run it")))
 
 (deftest updates-reach-the-client-with-their-events
   (with-client-form (adapter window)

@@ -11,15 +11,14 @@
 # the desktop's root, never from the element with the focus, and no handler is
 # registered outside the window. Other windows of the desktop hold private text.
 #
-# It never takes the focus of the desktop. UI Automation brings the window of an
-# element to the front before Invoke, SetValue and the like, a hidden one too,
-# unless the client turns AutoSetFocus off. The .NET client cannot, so this is the
-# COM client, and it refuses every command when AutoSetFocus is not off.
-# "set-focus" is refused: IUIAutomationElement::SetFocus always brings the window
-# to the front. Before and after each command it looks whether the window in front
-# is one of the tested process. If one is, that command and every later one is
-# refused, so a run that takes the focus stops at its first case. It compares the
-# owner of a handle and reads nothing of the window.
+# It can take the focus of its desktop, so it runs on a private one only and refuses
+# to start on any other (cl-stack-accesskit/desktop makes them). UI Automation brings
+# the window of an element to the front before Invoke, SetValue and the like, a hidden
+# one too. This COM client turns that off with AutoSetFocus, which .NET's client cannot,
+# and refuses every command when it is not off. That is not enough: the focus was once
+# taken with it off, and the cause is not known.
+# "set-focus" always asks for the focus, and is refused unless
+# CL_STACK_ACCESSKIT_FOCUS_TEST is 1.
 $ErrorActionPreference = "Stop"
 $utf8 = [Text.UTF8Encoding]::new($false)
 [Console]::InputEncoding = $utf8
@@ -56,7 +55,7 @@ interface IPropertyChangedHandler {
 }
 [ComImport, Guid("D22108AA-8AC5-49A5-837B-37BBB3D7591E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 interface IElement {
-  void X0SetFocus(); void X1(); void X2(); void X3(); void X4(); void X5(); void X6();
+  void SetFocus(); void X1(); void X2(); void X3(); void X4(); void X5(); void X6();
   [return: MarshalAs(UnmanagedType.Struct)] object GetCurrentPropertyValue(int property);
   void X8(); void X9(); void X10(); void X11(); void X12();
   [return: MarshalAs(UnmanagedType.IUnknown)] object GetCurrentPattern(int pattern);
@@ -89,8 +88,19 @@ interface IRange {
 
 public static class Client {
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
-  [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+  [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+  [DllImport("user32.dll")] static extern IntPtr GetThreadDesktop(uint thread);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+  static extern bool GetUserObjectInformationW(IntPtr handle, int index, System.Text.StringBuilder text, int size, out int needed);
 
+  // The desktops cl-stack-accesskit/desktop makes are called so.
+  static void RequirePrivateDesktop() {
+    var name = new System.Text.StringBuilder(256);
+    if (GetUserObjectInformationW(GetThreadDesktop(GetCurrentThreadId()), 2, name, 512, out _)
+        && name.ToString().StartsWith("cl-stack-accesskit-", StringComparison.Ordinal)) return;
+    Console.Error.WriteLine("refused: this client runs on a private desktop only, and this one is \"" + name + "\"");
+    Environment.Exit(3);
+  }
   const int ControlType = 30003, Name = 30005, IsEnabled = 30010, AutomationId = 30011, Value = 30045, ToggleState = 30086;
   static readonly string[] Kinds = ("Button Calendar CheckBox ComboBox Edit Hyperlink Image ListItem List Menu MenuBar MenuItem ProgressBar " +
     "RadioButton ScrollBar Slider Spinner StatusBar Tab TabItem Text ToolBar ToolTip Tree TreeItem Custom Group Thumb DataGrid DataItem " +
@@ -180,13 +190,6 @@ public static class Client {
     }
   }
 
-  static uint tested;   // the process of the attached window
-  static bool tookFocus;
-  static void CheckFront() {
-    GetWindowThreadProcessId(GetForegroundWindow(), out uint front);
-    if (tested != 0 && front == tested) tookFocus = true;
-    if (tookFocus) throw new Refusal("the tested window took the focus of the desktop: no more commands");
-  }
   static void CheckAutoSetFocus() {
     if (automation.GetAutoSetFocus() != 0) throw new Refusal("AutoSetFocus is on: no command is done");
   }
@@ -198,8 +201,6 @@ public static class Client {
         var hwnd = new IntPtr(long.Parse(f[1]));
         GetWindowThreadProcessId(hwnd, out uint owner);
         if (owner == 0 || owner != uint.Parse(f[2])) throw new Refusal("not a window of the process");
-        tested = owner;
-        CheckFront();
         root = automation.ElementFromHandle(hwnd);
         return true;
       }
@@ -214,7 +215,9 @@ public static class Client {
       case "pattern": return Get(Element(f[1]), Property(f[2] + "." + f[3]));
       // call NAME PATTERN METHOD [ARGUMENT]
       case "call": Call(f[1], f[2] + "." + f[3], f.Length > 4 ? f[4] : null); return true;
-      case "set-focus": throw new Refusal("refused: SetFocus brings the window to the front of the desktop");
+      case "set-focus":
+        if (Environment.GetEnvironmentVariable("CL_STACK_ACCESSKIT_FOCUS_TEST") != "1") throw new Refusal("refused: SetFocus takes the focus of the desktop");
+        Element(f[1]).SetFocus(); return true;
       case "text": return Document(f[1]).GetText(-1);
       case "selected-text": {
         var all = new List<object>(); var ranges = Pattern<IText>(f[1], "Text").GetSelection();
@@ -269,16 +272,11 @@ public static class Client {
       string answer;
       try {
         if (broken != null) throw new Refusal(broken);
-        CheckAutoSetFocus(); CheckFront();
+        CheckAutoSetFocus();
         var value = Run(line.Split('\t'));
-        CheckFront();
         answer = "(:ok " + Form(value) + ")";
       }
-      catch (Exception e) {
-        // an error must not hide that the command took the focus
-        try { CheckFront(); } catch (Refusal front) { e = front; }
-        answer = "(:error " + Form(What(e)) + ")";
-      }
+      catch (Exception e) { answer = "(:error " + Form(What(e)) + ")"; }
       Console.Out.WriteLine(answer.Replace("\r", "").Replace("\n", "\\n"));
       Console.Out.Flush();
     }
@@ -286,6 +284,7 @@ public static class Client {
 
   // Handlers need a thread without a message loop in the multithreaded apartment.
   public static void Main() {
+    RequirePrivateDesktop();
     var thread = new Thread(Loop);
     thread.SetApartmentState(ApartmentState.MTA);
     thread.Start();

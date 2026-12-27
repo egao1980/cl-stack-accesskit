@@ -64,6 +64,7 @@
 ;; Lisp images that are meant to die.
 (defsystem "cl-stack-accesskit/tests"
   :depends-on ("cl-stack-accesskit"
+               "cl-stack-accesskit/desktop"
                "cl-stack-accesskit/generator"
                "cffi"
                "bordeaux-threads"
@@ -79,9 +80,21 @@
                (:file "tree-test")
                (:file "refusal-test")
                (:file "adapter-test")
-               (:file "client-test")
                (:file "abort-test")
-               (:file "review-test"))
+               (:file "review-test")
+               ;; its last case runs cl-stack-accesskit/client-tests
+               (:file "desktop-test"))
   :perform (test-op (o c)
                     (unless (symbol-call :rove :run c)
                       (error "tests failed for ~A" (component-name c)))))
+
+;; The cases that use a UI Automation client. They refuse to run on the desktop of the person at
+;; the machine: the suite above loads and runs them in a Lisp on a private one.
+(defsystem "cl-stack-accesskit/client-tests"
+  :depends-on ("cl-stack-accesskit/tests")
+  :pathname "tests"
+  :serial t
+  :components ((:file "client-cases")
+               (:file "client-test")
+               (:file "client-more-test"))
+  :in-order-to ((test-op (test-op "cl-stack-accesskit/tests"))))
