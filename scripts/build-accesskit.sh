@@ -7,6 +7,7 @@
 # Env: DEST_DIR (optional; default lib/<os>-<arch>)
 #      LINKED_CRATES=1 (optional): print which Rust crates are in the library, for
 #      LICENSES/. Needs python3.
+#      MAX_GLIBC=2.35 (optional, Linux): stop when the library needs a newer glibc.
 # Needs: a C compiler (gcc, or the Xcode command line tools), curl, unzip,
 # sha256sum or shasum, nm.
 #
@@ -120,7 +121,12 @@ echo "==> exports: $(wc -l < exported.txt | tr -d ' ') functions"
 if [[ "$pair" == linux-* ]]; then
   needed="$(readelf -d "$lib" | sed -n 's/.*(NEEDED).*\[\(.*\)\].*/\1/p')"
   allowed='^(lib(c|m|dl|pthread|rt)\.so\.[0-9]+|libgcc_s\.so\.1|ld-linux-x86-64\.so\.2)$'
-  echo "==> newest glibc symbols: $(objdump -T "$lib" | grep -oE 'GLIBC_[0-9.]+' | sort -uV | tail -1)"
+  glibc="$(objdump -T "$lib" | grep -oE 'GLIBC_[0-9.]+' | sort -uV | tail -1)"
+  echo "==> newest glibc symbols: $glibc"
+  if [[ -n "${MAX_GLIBC:-}" && "$(printf 'GLIBC_%s\n%s\n' "$MAX_GLIBC" "$glibc" | sort -V | tail -1)" != "GLIBC_$MAX_GLIBC" ]]; then
+    echo "$lib needs $glibc, newer than $MAX_GLIBC: link it on an older system" >&2
+    exit 1
+  fi
 else
   needed="$(otool -L "$lib" | tail -n +3 | awk '{print $1}')"
   allowed='^(/System/Library/Frameworks/|/usr/lib/)'

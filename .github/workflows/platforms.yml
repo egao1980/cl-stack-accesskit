@@ -2,7 +2,8 @@
 # macOS runs on the owner's Mac first (nothing is installed there and no window
 # is shown), Linux on hosted runners under a virtual display with a D-Bus session
 # and the accessibility bus (AT-SPI). AccessKit has no library for linux-arm64:
-# that leg is for a system that checks what the package says there.
+# that leg is for a system that checks what the package says there. The other legs run
+# that system, cl-stack-accesskit/unsupported-tests, with library=false.
 name: platforms
 
 on:
@@ -20,6 +21,17 @@ on:
         description: SBCL version on hosted runners
         required: false
         default: "2.6.7"
+      library:
+        description: "Link the library first; false: test the package without it"
+        required: false
+        type: boolean
+        default: true
+      linux_image:
+        description: "Runner of the linux-amd64 legs; publish-oci.yml links on ubuntu-22.04"
+        required: false
+        type: choice
+        options: [ubuntu-24.04, ubuntu-22.04]
+        default: ubuntu-24.04
 
 permissions:
   contents: read
@@ -45,7 +57,7 @@ jobs:
       fail-fast: false
       matrix:
         leg: ${{ fromJSON(inputs.legs) }}
-    runs-on: ${{ startsWith(matrix.leg, 'linux-arm64') && 'ubuntu-24.04-arm' || startsWith(matrix.leg, 'linux') && 'ubuntu-24.04' || endsWith(matrix.leg, 'hosted') && 'macos-latest' || fromJSON(needs.route.outputs.map)['macos-latest'] || 'macos-latest' }}
+    runs-on: ${{ startsWith(matrix.leg, 'linux-arm64') && 'ubuntu-24.04-arm' || startsWith(matrix.leg, 'linux') && inputs.linux_image || endsWith(matrix.leg, 'hosted') && 'macos-latest' || fromJSON(needs.route.outputs.map)['macos-latest'] || 'macos-latest' }}
     timeout-minutes: 45
     defaults:
       run:
@@ -55,8 +67,9 @@ jobs:
       # 1 where nobody looks at the screen: cases that show something run there.
       - run: echo "CL_STACK_UI_MAY_SHOW=${{ runner.environment == 'github-hosted' && '1' || '0' }}" >> "$GITHUB_ENV"
       - name: Link and check the library
-        if: ${{ !startsWith(matrix.leg, 'linux-arm64') }}
+        if: ${{ inputs.library && !startsWith(matrix.leg, 'linux-arm64') }}
         env:
+          MAX_GLIBC: ${{ inputs.linux_image == 'ubuntu-22.04' && '2.35' || '' }}
           LINKED_CRATES: ${{ runner.environment == 'github-hosted' && '1' || '' }}
         run: ./scripts/build-accesskit.sh
       # The accessibility bus and a client for it, from the distribution.
