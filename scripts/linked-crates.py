@@ -85,6 +85,9 @@ def main(symbols_file, strings_file, debug_file, lock_file):
     # Crates of the standard library have no path in the lock file; their symbols are named.
     known = {name.replace('-', '_') for name, _ in packages}
     others = {n: c for n, c in count.items() if n not in known and re.fullmatch(r"[a-z][a-z0-9_]*", n)}
+    names = "|".join(n.replace("_", "[-_]") for n in sorted(others) if n not in ("alloc", "core", "rust", "std"))
+    shown = re.findall(rf"[!-~]*(?:{names})-?v?\d+\.\d+[!-~]*", read(debug_file)) if names else []
+    print("paths of them:", ", ".join(sorted(set(shown))[:20]) or "none")
     print("other names in the symbols:", ", ".join(f"{n}:{c}" for n, c in sorted(others.items())))
 
 

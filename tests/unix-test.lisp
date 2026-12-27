@@ -206,6 +206,7 @@ a number with a bit for each."
                          for index from 0
                          count (send index))))
         (bt:join-thread other)
+        (setf *client-there-p* nil) ; the thread's last word was "off"
         (ok (plusp sent) (format nil "~D updates were sent" sent))
         (wake window adapter)
         ;; AccessKit may still hear of the clients before: then the tree goes once more, and

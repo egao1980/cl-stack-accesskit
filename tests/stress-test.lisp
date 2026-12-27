@@ -15,6 +15,7 @@
                      do (ak:update-accesskit-adapter
                          adapter (lambda () (list :nodes (list (node 5 :slider :numeric-value (mod index 11)))))))
                (bt:join-thread other)
+               (setf *client-there-p* nil)
                (wake window adapter)))
            (format t "~&round done~%")
            (finish-output))
