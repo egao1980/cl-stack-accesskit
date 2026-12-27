@@ -10,3 +10,4 @@ cl-repo.lock
 *.lx64fsl
 *.wx64fsl
 .DS_Store
+.cl-repo-own-overlay.sexp

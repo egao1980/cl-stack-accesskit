@@ -5,4 +5,6 @@
            #:bindings-file
            #:bound-headers
            #:generate-bindings
-           #:write-bindings-file))
+           #:write-bindings-file
+           #:shim-file
+           #:generate-shim))

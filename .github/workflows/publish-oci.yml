@@ -1,5 +1,6 @@
 # Link the AccessKit shared library (overlay) + publish via cl-repository reusable workflow.
-# Only windows-amd64 is linked today: the Linux and macOS overlays are not built yet.
+# Three overlays: linux-amd64, darwin-arm64, windows-amd64. There is no linux-arm64:
+# AccessKit's release has no library for it.
 name: Publish OCI Package
 
 on:
@@ -17,10 +18,23 @@ on:
         default: "ghcr.io"
 
 jobs:
+  # macOS: self-hosted first, hosted when the Mac is away or for a fork's pull
+  # request. Rules: cl-repository .github/actions/macos-runner.
+  route:
+    runs-on: ubuntu-latest
+    outputs:
+      map: ${{ steps.mac.outputs.map }}
+    steps:
+      - id: mac
+        uses: egao1980/cl-repository/.github/actions/macos-runner@main
+        with:
+          mode: ${{ vars.SELF_HOSTED_MACOS }}
+
   # Package version = AccessKit's version + package revision. Input, else the v*
   # tag, else the .asd :version. The release archive is pinned in
   # scripts/fetch-accesskit.ps1 and the files taken from it in
-  # scripts/build-accesskit.ps1; both stop on any mismatch.
+  # scripts/build-accesskit.ps1, and both again in scripts/build-accesskit.sh; all
+  # stop on any mismatch.
   resolve-version:
     runs-on: ubuntu-latest
     outputs:
@@ -42,20 +56,50 @@ jobs:
           echo "package version=$V"
 
   build:
-    needs: [resolve-version]
+    needs: [route, resolve-version]
     strategy:
       fail-fast: false
       matrix:
         include:
+          # The older image on purpose: the library then asks for no newer
+          # glibc than 2.35.
+          - os: linux
+            arch: amd64
+            runner: ubuntu-22.04
+          - os: darwin
+            arch: arm64
+            runner: macos-latest
           - os: windows
             arch: amd64
             runner: windows-latest
 
-    runs-on: ${{ matrix.runner }}
+    runs-on: ${{ fromJSON(needs.route.outputs.map)[matrix.runner] || matrix.runner }}
     steps:
       - uses: actions/checkout@v5
 
+      # The C compiler is the runner's own: gcc on Linux, the Xcode command line
+      # tools on macOS. Nothing is installed.
+      - name: Link and check the AccessKit shared library (Unix)
+        if: matrix.os != 'windows'
+        shell: bash
+        env:
+          PACKAGE_VERSION: ${{ needs.resolve-version.outputs.version }}
+        run: |
+          ./scripts/build-accesskit.sh
+          mkdir -p native-bundle
+          cp -a "lib/${{ matrix.os }}-${{ matrix.arch }}/." native-bundle/
+          python3 - native-bundle/libaccesskit.* <<'EOF'
+          import ctypes, os, sys
+          library = ctypes.CDLL(os.path.abspath(sys.argv[1]))
+          library.cl_stack_accesskit_version.restype = ctypes.c_char_p
+          version = library.cl_stack_accesskit_version().decode()
+          print(sys.argv[1], "loads and says it is version", version)
+          if not (os.environ["PACKAGE_VERSION"] + ".").startswith(version + "."):
+              sys.exit("the package is " + os.environ["PACKAGE_VERSION"])
+          EOF
+
       - name: Link and check the AccessKit shared library (Windows)
+        if: matrix.os == 'windows'
         shell: pwsh
         run: |
           .\scripts\build-accesskit.ps1
@@ -65,6 +109,7 @@ jobs:
       # A new compiler on the runner gives another file than the tested one: load
       # it and ask for its version before anybody else does.
       - name: Load the library and check its version (Windows)
+        if: matrix.os == 'windows'
         shell: pwsh
         env:
           PACKAGE_VERSION: ${{ needs.resolve-version.outputs.version }}
@@ -97,6 +142,7 @@ jobs:
         cl-stack-accesskit.asd
         src
         generator
+        shim
         desktop
         vendor
         LICENSE

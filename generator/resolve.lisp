@@ -7,8 +7,10 @@
 ;;; A struct passed by value, which plain CFFI cannot do, follows Microsoft's x64
 ;;; convention: of 1, 2, 4 or 8 bytes it is an unsigned integer of that size; a
 ;;; larger one is a pointer, and for a larger result the caller passes the pointer
-;;; first and gets it back. That holds on Windows x86-64 only, and so do the
-;;; functions that need it.
+;;; first and gets it back. On Windows x86-64 that is how the library's own functions
+;;; are called. On macOS and Unix each such function has a shim, a C function that takes
+;;; and answers the same and is linked into the library (shim/accesskit-shim.c), so one
+;;; Lisp name has one lambda list everywhere.
 
 (defstruct model
   "What src/bindings.lisp says, in header order. CONSTANTS: (name . integer).
@@ -18,8 +20,10 @@ are the C names of what has no binding on any platform."
 
 (defstruct binding
   "A function: its C name and prototype, its Lisp name and CFFI types, PARAMETERS as
-(name type), the platforms it is bound for, and whether it passes a struct by value."
-  c-name prototype name result parameters platforms by-value-p)
+(name type), the platforms it is bound for under its own C name, and whether it passes a
+struct by value. Then SHIM is the text of the C function that stands for it, and
+SHIM-PLATFORMS says where it does."
+  c-name prototype name result parameters platforms by-value-p shim shim-platforms)
 
 ;;; --- names ---
 
@@ -146,12 +150,53 @@ start of MEMBER; its size; and its alignment."))
 (defun void-type-p (type)
   (and (string= "void" (c-type-base type)) (zerop (c-type-stars type))))
 
-(defun bound-platforms (platform by-value-p)
-  "The platforms that get a binding for a function declared for PLATFORM."
-  (let ((platforms (if (eq :common platform) '(:windows :macos :unix) (list platform))))
-    (if by-value-p
-        (remove :windows platforms :test-not #'eq)
-        platforms)))
+(defun declared-platforms (platform)
+  "The platforms that have a function declared for PLATFORM."
+  (if (eq :common platform) '(:windows :macos :unix) (list platform)))
+
+(defun shim-name (c-name)
+  (concatenate 'string "cl_stack_" c-name))
+
+(defun shim-text (prototype result types)
+  "The C function that stands for PROTOTYPE, whose result and parameters are of the
+VALUE-TYPEs RESULT (NIL for void) and TYPES, and takes its structs as PASSED-TYPE says."
+  (labels ((struct-p (type) (and type (value-type-struct-p type)))
+           (integer-text (type)
+             (let ((passed (passed-type type)))
+               (unless (string= ":pointer" passed)
+                 (format nil "~A_t" (subseq passed 1)))))
+           (parameter-text (parameter type)
+             (let ((c-type (c-type-text (declarator-type parameter)))
+                   (name (declarator-name parameter)))
+               (cond ((not (struct-p type)) (format nil "~A ~A" c-type name))
+                     ((integer-text type) (format nil "~A ~A" (integer-text type) name))
+                     (t (format nil "const ~A *~A" c-type name)))))
+           (argument-text (parameter type)
+             (let ((name (declarator-name parameter)))
+               (cond ((not (struct-p type)) name)
+                     ((integer-text type)
+                      (format nil "((union { ~A bits; ~A value; }){ .bits = ~A }).value"
+                              (integer-text type) (c-type-text (declarator-type parameter)) name))
+                     (t (format nil "*~A" name))))))
+    (let* ((parameters (prototype-parameters prototype))
+           (result-text (c-type-text (prototype-result prototype)))
+           (result-integer (and (struct-p result) (integer-text result)))
+           (result-pointer-p (and (struct-p result) (not result-integer)))
+           (call (format nil "~A(~{~A~^, ~})" (prototype-name prototype)
+                         (mapcar #'argument-text parameters types))))
+      (format nil "~A ~A(~{~A~^, ~}) {~%~A}~%"
+              (cond (result-integer result-integer)
+                    (result-pointer-p (format nil "~A *" result-text))
+                    (t result-text))
+              (shim-name (prototype-name prototype))
+              (append (when result-pointer-p (list (format nil "~A *result" result-text)))
+                      (mapcar #'parameter-text parameters types))
+              (cond (result-integer
+                     (format nil "  union { ~A bits; ~A value; } result = { .bits = 0 };~%  result.value = ~A;~%  return result.bits;~%"
+                             result-integer result-text call))
+                    (result-pointer-p (format nil "  *result = ~A;~%  return result;~%" call))
+                    (result (format nil "  return ~A;~%" call))
+                    (t (format nil "  ~A;~%" call)))))))
 
 (defun resolve-function (prototype table)
   (let* ((name (prototype-name prototype))
@@ -166,7 +211,9 @@ start of MEMBER; its size; and its alignment."))
                                          (if (string-type-p (declarator-type parameter))
                                              ":string"
                                              (passed-type type)))))
-         (by-value-p (and (some #'value-type-struct-p (if result (cons result types) types)) t)))
+         (by-value-p (and (some #'value-type-struct-p (if result (cons result types) types)) t))
+         (platforms (declared-platforms (prototype-platform prototype)))
+         (shim-platforms (and by-value-p (remove :windows platforms))))
     (when (and result (value-type-struct-p result) (string= ":pointer" result-text))
       (push (list "result" ":pointer") parameters))
     (check-distinct (mapcar #'first parameters) (format nil "parameters of ~A" name))
@@ -175,12 +222,14 @@ start of MEMBER; its size; and its alignment."))
                   :name (lisp-name name)
                   :result result-text
                   :parameters parameters
-                  :platforms (bound-platforms (prototype-platform prototype) by-value-p)
-                  :by-value-p by-value-p)))
+                  :platforms (if by-value-p (set-difference platforms shim-platforms) platforms)
+                  :by-value-p by-value-p
+                  :shim (when shim-platforms (shim-text prototype result types))
+                  :shim-platforms shim-platforms)))
 
 ;;; --- the whole header ---
 
-(defparameter *own-functions* '("accesskit-bindings" "accesskit-header-version")
+(defparameter *own-functions* '("accesskit-bindings" "accesskit-shims" "accesskit-header-version")
   "The functions of the generated package that are not bindings.")
 
 (defun resolve-constants (declarations)
@@ -207,6 +256,5 @@ start of MEMBER; its size; and its alignment."))
       (make-model :version version
                   :constants constants
                   :structs structs
-                  :bindings (remove-if-not #'binding-platforms bindings)
-                  :unbound (append (mapcar #'c-declaration-name variables)
-                                   (mapcar #'binding-c-name (remove-if #'binding-platforms bindings)))))))
+                  :bindings bindings
+                  :unbound (mapcar #'c-declaration-name variables)))))
