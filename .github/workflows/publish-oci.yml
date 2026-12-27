@@ -97,6 +97,7 @@ jobs:
         cl-stack-accesskit.asd
         src
         generator
+        desktop
         vendor
         LICENSE
         LICENSES
