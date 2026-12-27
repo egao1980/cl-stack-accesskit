@@ -26,12 +26,6 @@ on:
         required: false
         type: boolean
         default: true
-      linux_image:
-        description: "Runner of the linux-amd64 legs; publish-oci.yml links on ubuntu-22.04"
-        required: false
-        type: choice
-        options: [ubuntu-24.04, ubuntu-22.04]
-        default: ubuntu-24.04
 
 permissions:
   contents: read
@@ -51,13 +45,31 @@ jobs:
         with:
           mode: ${{ vars.SELF_HOSTED_MACOS }}
 
+  # Linked where publish-oci.yml links it: the Linux legs test the library as it ships.
+  link-linux:
+    if: ${{ inputs.library && contains(inputs.legs, 'linux-amd64') }}
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: Link and check the library
+        env:
+          LINKED_CRATES: "1"
+          MAX_GLIBC: "2.35"
+        run: ./scripts/build-accesskit.sh
+      - uses: actions/upload-artifact@v6
+        with:
+          name: library-linux-amd64
+          path: lib/linux-amd64/
+          retention-days: 1
+
   test:
-    needs: route
+    needs: [route, link-linux]
+    if: ${{ !cancelled() && needs.route.result == 'success' && needs.link-linux.result != 'failure' }}
     strategy:
       fail-fast: false
       matrix:
         leg: ${{ fromJSON(inputs.legs) }}
-    runs-on: ${{ startsWith(matrix.leg, 'linux-arm64') && 'ubuntu-24.04-arm' || startsWith(matrix.leg, 'linux') && inputs.linux_image || endsWith(matrix.leg, 'hosted') && 'macos-latest' || fromJSON(needs.route.outputs.map)['macos-latest'] || 'macos-latest' }}
+    runs-on: ${{ startsWith(matrix.leg, 'linux-arm64') && 'ubuntu-24.04-arm' || startsWith(matrix.leg, 'linux') && 'ubuntu-24.04' || endsWith(matrix.leg, 'hosted') && 'macos-latest' || fromJSON(needs.route.outputs.map)['macos-latest'] || 'macos-latest' }}
     timeout-minutes: 45
     defaults:
       run:
@@ -67,11 +79,15 @@ jobs:
       # 1 where nobody looks at the screen: cases that show something run there.
       - run: echo "CL_STACK_UI_MAY_SHOW=${{ runner.environment == 'github-hosted' && '1' || '0' }}" >> "$GITHUB_ENV"
       - name: Link and check the library
-        if: ${{ inputs.library && !startsWith(matrix.leg, 'linux-arm64') }}
+        if: ${{ inputs.library && startsWith(matrix.leg, 'darwin') }}
         env:
-          MAX_GLIBC: ${{ inputs.linux_image == 'ubuntu-22.04' && '2.35' || '' }}
           LINKED_CRATES: ${{ runner.environment == 'github-hosted' && '1' || '' }}
         run: ./scripts/build-accesskit.sh
+      - uses: actions/download-artifact@v6
+        if: ${{ inputs.library && startsWith(matrix.leg, 'linux-amd64') }}
+        with:
+          name: library-linux-amd64
+          path: lib/linux-amd64/
       # The accessibility bus and a client for it, from the distribution.
       - uses: egao1980/cl-stack-sdl3/.github/actions/virtual-display@main
         if: startsWith(matrix.leg, 'linux')
