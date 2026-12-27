@@ -9,9 +9,12 @@ self-drawn backend of `ui-protocol`, a voice for screen readers. Applications do
 not call it: they use `ui-protocol`. It is for people who write or debug a UI
 backend.
 
-**Status:** Windows x86-64, macOS arm64 and Linux x86-64, with SBCL. On Linux arm64 the
-package loads and says that it has no adapter. The only overlay published so far is
-`windows-amd64`.
+**Status:** Windows x86-64, macOS arm64 and Linux x86-64, with SBCL. The published
+overlays are `windows-amd64` and `linux-amd64`. **There is none for macOS**: the licence
+texts of some Rust crates in that library are not settled
+([#4](https://github.com/egao1980/cl-stack-accesskit/issues/4)), so the package may not
+ship it. On macOS and on Linux arm64 the package loads without a library and says that it
+has no adapter.
 
 The Lisp code is MIT. The bundled library is AccessKit (Apache-2.0 or MIT, parts
 derived from Chromium under BSD 3-clause) with other Rust crates and the Rust
@@ -30,11 +33,23 @@ standard library compiled in: see [NOTICE](NOTICE) and [LICENSES/](LICENSES/ORIG
 | OS | Arch | Interface of the system | State |
 |----|------|------|-------|
 | windows | amd64 | UI Automation | library linked by `scripts/build-accesskit.ps1` |
-| darwin | arm64 | NSAccessibility | library linked by `scripts/build-accesskit.sh` |
-| linux | amd64 | AT-SPI, over D-Bus | library linked by `scripts/build-accesskit.sh` |
-| linux | arm64 | none | not in the archive: the package loads without a library, and `make-accesskit-adapter` signals `accesskit-adapter-error` with the reason `:unsupported-platform` |
+| linux | amd64 | AT-SPI, over D-Bus | library linked by `scripts/build-accesskit.sh`; the published one needs glibc 2.35 or newer |
+| darwin | arm64 | NSAccessibility | works with a library you link with `scripts/build-accesskit.sh`; none is published ([#4](https://github.com/egao1980/cl-stack-accesskit/issues/4)) |
+| linux | arm64 | none | not in the archive |
 | windows | arm64 | none | in the archive; its files are pinned in the script, nothing builds or ships them |
 | darwin | amd64 | none | the same |
+
+**Without a library** the package loads on macOS and Linux without a warning, and
+`make-accesskit-adapter` signals `accesskit-adapter-error`; its restart `continue` returns
+`NIL`. The reason says what can be done:
+
+- `:library-missing`: AccessKit has a library for this platform and none is loaded. Link it
+  in a checkout with `scripts/build-accesskit.sh`, then set `CL_STACK_ACCESSKIT_NATIVE` to
+  its directory before the package is loaded, or call `(load-accesskit-library :directory …)` later.
+- `:unsupported-platform`: AccessKit has none.
+
+On Windows the library belongs to the package: loading without it signals
+`accesskit-library-not-found`.
 
 ## How the library is made
 
@@ -66,7 +81,7 @@ only the system's own on macOS, `libc.so.6` and `libgcc_s.so.1` on Linux. With
 ## Use
 
 ```lisp
-(asdf:load-system "cl-stack-accesskit")   ; loads the library and checks its version
+(asdf:load-system "cl-stack-accesskit")   ; loads the library, when there is one, and checks its version
 
 (cl-stack-accesskit:with-accesskit-adapter
     (adapter hwnd                         ; an integer; the window was never visible
@@ -169,7 +184,8 @@ gh workflow run platforms.yml -f 'legs=["linux-amd64-x11","darwin-arm64-hosted"]
 - On macOS the tests ask the view of their own window, in their own process. A client in
   another process needs a permission of the person, so none has run.
 - `cl-stack-accesskit/sdl-tests` does it with a window of `cl-stack-sdl3`,
-  `cl-stack-accesskit/unsupported-tests` is for Linux arm64, and
+  `cl-stack-accesskit/unsupported-tests` is for a system without the library (Linux arm64,
+  or `-f library=false` elsewhere), and
   `cl-stack-accesskit/stress-tests` has clients come and go for minutes on Linux.
 - No screen reader has been tried on any system.
 
