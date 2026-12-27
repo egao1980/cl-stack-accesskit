@@ -111,6 +111,16 @@
                     (unless (symbol-call :rove :run c)
                       (error "tests failed for ~A" (component-name c)))))
 
+;; The adapter on a window of cl-stack-sdl3, on macOS and Linux.
+
+(defsystem "cl-stack-accesskit/sdl-tests"
+  :depends-on ("cl-stack-accesskit/tests" (:version "cl-stack-sdl3" "3.4.22.4"))
+  :pathname "tests"
+  :components ((:file "sdl-test"))
+  :perform (test-op (o c)
+                    (unless (symbol-call :rove :run c)
+                      (error "tests failed for ~A" (component-name c)))))
+
 ;; For a platform without a library, such as linux-arm64, where the tests above cannot run.
 (defsystem "cl-stack-accesskit/unsupported-tests"
   :depends-on ("cl-stack-accesskit" (:version "rove" "0.15.1"))

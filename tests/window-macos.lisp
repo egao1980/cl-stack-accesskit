@@ -14,7 +14,8 @@
   (cffi:foreign-funcall "sel_registerName" :string name :pointer))
 
 (defmacro send (object message &rest types-and-values)
-  `(cffi:foreign-funcall "objc_msgSend" :pointer ,object :pointer (selector ,message) ,@types-and-values))
+  `(ak:with-accesskit-float-traps
+     (cffi:foreign-funcall "objc_msgSend" :pointer ,object :pointer (selector ,message) ,@types-and-values)))
 
 (defmacro with-pool (&body body)
   "BODY in an autorelease pool, with the float traps masked: AppKit computes with them."

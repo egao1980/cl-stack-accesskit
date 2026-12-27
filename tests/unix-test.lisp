@@ -128,7 +128,8 @@ a number with a bit for each."
 
 (deftest a-signal-to-the-process-does-not-reach-accesskit-s-threads
   (let ((thread nil))
-    (with-form-adapter (adapter window :wanted (lambda ()
+    (with-form-adapter (adapter window :tree #'form-tree :action #'list
+                                       :wanted (lambda ()
                                                  (setf thread (cffi:foreign-funcall "gettid" :int))))
       (client-comes)
       (ok (wait-for (lambda () thread)))
