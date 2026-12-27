@@ -17,7 +17,7 @@ standard library compiled in: see [NOTICE](NOTICE) and [LICENSES/](LICENSES/ORIG
 
 | | |
 |--|--|
-| ASDF | `cl-stack-accesskit` (and `cl-stack-accesskit/generator`, a development tool) |
+| ASDF | `cl-stack-accesskit` (and `cl-stack-accesskit/generator`, a development tool, and `cl-stack-accesskit/desktop`, for tests with a UI Automation client) |
 | Version | `0.24.0.0`: AccessKit's C bindings 0.24.0 plus the package revision |
 | GHCR | `ghcr.io/egao1980/cl-systems/cl-stack-accesskit:0.24.0.0` |
 | Tracks | [egao1980/cl-stack#1240](https://github.com/egao1980/cl-stack/issues/1240) (slice UI5) |
@@ -79,10 +79,29 @@ it calls, is the only thing that downloads.
   signals an `accesskit-error`.
 - The adapter belongs to the window's thread. The `:action` function does not: it is
   called on threads Windows made. Queue the request and return.
-- **The `:tree` function must not dispatch messages**: no message loop, no dialog, no
-  `SendMessage` to a window. AccessKit ends the process when a question arrives
-  while it waits for the tree, and nothing here can catch that.
-
+- **The `:tree` function must not dispatch messages nor move the window's focus**: no
+  message loop, no dialog, no `SetFocus`, no `SendMessage` to a window. AccessKit ends the
+  process when the window gets a question or a focus message while it waits for the tree,
+  and nothing here can catch that.
+- **Free the adapter before the window is destroyed.** In the other order a client that
+  asks for the place of an element between the two ends the process.
+- **Run the window's message loop inside `with-accesskit-float-traps`.** AccessKit computes
+  with your numbers when a message arrives; a float trap there leaves its state broken.
+- No exit from your two functions goes further than to AccessKit: a `throw`, a restart
+  outside of them, `sb-ext:exit`. The adapter's last error and the `:error-function` tell
+  of it. To leave the program, leave the message loop.
+- Text: a field (a text input, a label, a document…) has `:text-run`s below it, each at
+  most 255 characters, and only the last may be empty. A longer line is several runs that
+  name each other as `:next-on-line` and `:previous-on-line`. **A run's id belongs to its
+  field for good**: a client may keep a range, and ends the process with it when the id
+  comes back in another field. Within one update this is refused; an id that was gone in
+  between is not noticed.
+- At most 200 levels. Each changed node costs time by about the third power of its depth:
+  0.5 ms at 25 levels, 18 ms at 100, 130 ms at 200 for `:group`s.
+- `:position-in-set` and `:level` count from 0: 0 is announced as 1. The words of a
+  `:label` node are its `:value`; with only a `:label` it has no name for a client.
+- One fault of AccessKit cannot be guarded here: a client that sets a text with half a
+  surrogate pair in it ends the process.
 The tables of the format, the conditions and the rules of ownership are in the
 contract named above.
 
@@ -106,5 +125,31 @@ cl-repo.cmd test
 
 They need a desktop session, PowerShell 7 (`pwsh`) for the UI Automation client in a
 second process, and the staged library. The windows of the tests are never shown,
-but two that become visible far outside every screen, without activation. The client
-looks at those windows only. Some cases start Lisp images that are meant to die.
+but two that become visible far outside every screen, without activation. Some
+cases start Lisp images that are meant to die.
+
+**The cases with a client run on a private Windows desktop.** UI Automation can bring
+the window it acts on to the front, a hidden one too, and so take the focus from the
+person at the machine. The client turns `AutoSetFocus` off, but that is not enough: the
+focus was once taken with it off, and the cause is not known. So:
+
+- These cases are a system of their own, `cl-stack-accesskit/client-tests`. The last case
+  of the suite starts a second Lisp on a new private desktop, which loads and runs them.
+  It passes when all of them passed, and says how many ran.
+- While it runs, and five seconds after, the suite watches the desktop it was started
+  from. If a window of the run comes to the front there, the run is ended and the case
+  fails.
+- On any other desktop the cases and `tests/uia-client.ps1` refuse to start, in a REPL too.
+- One case, `a-client-sets-the-focus`, asks for the focus itself. It is skipped unless
+  `CL_STACK_ACCESSKIT_FOCUS_TEST` is `1`. It runs on the private desktop too.
+
+`cl-stack-accesskit/desktop` does this for any test (Windows, SBCL):
+
+```lisp
+(cl-stack-accesskit.desktop:run-on-private-desktop '("pwsh" "-NoProfile" "-File" "x.ps1")) ; => exit code
+(cl-stack-accesskit.desktop:private-desktop-value "(run-my-cases)" :systems '("my/client-tests")
+                                                  :package "MY/TESTS")                      ; => the value
+(cl-stack-accesskit.desktop:require-private-desktop) ; an error on any other desktop: call it before a client
+```
+
+Do not call `SwitchDesktop`: it takes the person's whole screen.

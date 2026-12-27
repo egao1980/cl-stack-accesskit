@@ -10,159 +10,286 @@
 # PID's, and every later command starts from that window's element: never from
 # the desktop's root, never from the element with the focus, and no handler is
 # registered outside the window. Other windows of the desktop hold private text.
+#
+# It can take the focus of its desktop, so it runs on a private one only and refuses
+# to start on any other (cl-stack-accesskit/desktop makes them). UI Automation brings
+# the window of an element to the front before Invoke, SetValue and the like, a hidden
+# one too. This COM client turns that off with AutoSetFocus, which .NET's client cannot,
+# and refuses every command when it is not off. That is not enough: the focus was once
+# taken with it off, and the cause is not known.
+# "set-focus" always asks for the focus, and is refused unless
+# CL_STACK_ACCESSKIT_FOCUS_TEST is 1.
 $ErrorActionPreference = "Stop"
 $utf8 = [Text.UTF8Encoding]::new($false)
 [Console]::InputEncoding = $utf8
 [Console]::OutputEncoding = $utf8
-Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
-Add-Type -ReferencedAssemblies UIAutomationClient, UIAutomationTypes, System.Collections.Concurrent, System.Runtime -TypeDefinition @'
+Add-Type -TypeDefinition @'
 using System;
+using System.Collections;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Globalization;
 using System.Runtime.InteropServices;
-using System.Windows.Automation;
-public static class Native {
-  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+using System.Threading;
+
+// Only the methods up to the last one used are declared; X.. hold a place in the table.
+[ComImport, Guid("34723AFF-0C9D-49D0-9896-7AB52DF8CD8A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IAutomation2 {
+  void X00(); void X01(); void X02();
+  IElement ElementFromHandle(IntPtr hwnd);
+  void X04(); void X05(); void X06(); void X07(); void X08(); void X09(); void X10(); void X11(); void X12();
+  IWalker RawViewWalker();
+  void X14(); void X15(); void X16(); void X17(); void X18(); void X19(); void X20(); void X21(); void X22(); void X23();
+  void X24(); void X25(); void X26(); void X27(); void X28(); void X29(); void X30(); void X31();
+  void AddPropertyChangedEventHandler(IElement element, int scope, IntPtr cacheRequest, IPropertyChangedHandler handler,
+    [MarshalAs(UnmanagedType.SafeArray, SafeArraySubType = VarEnum.VT_I4)] int[] properties);
+  void RemovePropertyChangedEventHandler(IElement element, IPropertyChangedHandler handler);
+  void X34(); void X35(); void X36(); void X37(); void X38(); void X39(); void X40(); void X41(); void X42(); void X43();
+  void X44(); void X45(); void X46(); void X47(); void X48(); void X49(); void X50(); void X51(); void X52(); void X53(); void X54();
+  int GetAutoSetFocus();
+  void PutAutoSetFocus(int on);
 }
-// Handlers run on threads of UI Automation, where a script block cannot.
-public static class Recorder {
-  public static readonly ConcurrentQueue<string[]> Seen = new ConcurrentQueue<string[]>();
-  static void OnProperty(object sender, AutomationPropertyChangedEventArgs e) {
-    string id = "";
-    try { id = ((AutomationElement)sender).Current.AutomationId; } catch (ElementNotAvailableException) { }
-    Seen.Enqueue(new[] { e.Property.ProgrammaticName, id, Convert.ToString(e.NewValue) });
+[ComImport, Guid("40CD37D4-C756-4B0C-8C6F-BDDFEEB13B50"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IPropertyChangedHandler {
+  void HandlePropertyChangedEvent(IElement sender, int property, [MarshalAs(UnmanagedType.Struct)] object value);
+}
+[ComImport, Guid("D22108AA-8AC5-49A5-837B-37BBB3D7591E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IElement {
+  void SetFocus(); void X1(); void X2(); void X3(); void X4(); void X5(); void X6();
+  [return: MarshalAs(UnmanagedType.Struct)] object GetCurrentPropertyValue(int property);
+  void X8(); void X9(); void X10(); void X11(); void X12();
+  [return: MarshalAs(UnmanagedType.IUnknown)] object GetCurrentPattern(int pattern);
+}
+[ComImport, Guid("4042C624-389C-4AFC-A630-9DF854A541FC"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IWalker { void X0(); IElement FirstChild(IElement e); void X2(); IElement NextSibling(IElement e); }
+[ComImport, Guid("FB377FBE-8EA6-46D5-9C73-6499642D3059"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IInvoke { void Invoke(); }
+[ComImport, Guid("59213F4F-7346-49E5-B120-80555987A148"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IRangeValue { void SetValue(double value); }
+[ComImport, Guid("A94CD8B1-0844-4CD6-9D2D-640537AB39E9"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IValue { void SetValue([MarshalAs(UnmanagedType.BStr)] string value); }
+[ComImport, Guid("94CF8058-9B8D-4AB9-8BFD-4CD0A33C8C70"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IToggle { void Toggle(); }
+[ComImport, Guid("32EBA289-3583-42C9-9C59-3B6D9A1E9B6A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IText { void X0(); void X1(); IRanges GetSelection(); void X3(); IRange DocumentRange(); }
+[ComImport, Guid("CE4AE76A-E717-4C98-81EA-47371D028EB6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IRanges { int Length(); IRange Get(int index); }
+[ComImport, Guid("A543CC6A-F4AE-494B-8239-C814481187A8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IRange {
+  IRange Clone(); void X1(); void X2();
+  void ExpandToEnclosingUnit(int unit);
+  void X4(); void X5(); void X6(); void X7(); void X8();
+  [return: MarshalAs(UnmanagedType.BStr)] string GetText(int max);
+  int Move(int unit, int count);
+  int MoveEndpointByUnit(int endpoint, int unit, int count);
+  void MoveEndpointByRange(int endpoint, IRange other, int otherEndpoint);
+  void Select();
+}
+
+public static class Client {
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+  [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+  [DllImport("user32.dll")] static extern IntPtr GetThreadDesktop(uint thread);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+  static extern bool GetUserObjectInformationW(IntPtr handle, int index, System.Text.StringBuilder text, int size, out int needed);
+
+  // The desktops cl-stack-accesskit/desktop makes are called so.
+  static void RequirePrivateDesktop() {
+    var name = new System.Text.StringBuilder(256);
+    if (GetUserObjectInformationW(GetThreadDesktop(GetCurrentThreadId()), 2, name, 512, out _)
+        && name.ToString().StartsWith("cl-stack-accesskit-", StringComparison.Ordinal)) return;
+    Console.Error.WriteLine("refused: this client runs on a private desktop only, and this one is \"" + name + "\"");
+    Environment.Exit(3);
   }
-  public static void Watch(AutomationElement element) {
-    Automation.AddAutomationPropertyChangedEventHandler(element, TreeScope.Subtree, OnProperty,
-      AutomationElement.NameProperty, ValuePattern.ValueProperty, AutomationElement.IsEnabledProperty,
-      TogglePattern.ToggleStateProperty);
+  const int ControlType = 30003, Name = 30005, IsEnabled = 30010, AutomationId = 30011, Value = 30045, ToggleState = 30086;
+  static readonly string[] Kinds = ("Button Calendar CheckBox ComboBox Edit Hyperlink Image ListItem List Menu MenuBar MenuItem ProgressBar " +
+    "RadioButton ScrollBar Slider Spinner StatusBar Tab TabItem Text ToolBar ToolTip Tree TreeItem Custom Group Thumb DataGrid DataItem " +
+    "Document SplitButton Window Pane Header HeaderItem Table TitleBar Separator SemanticZoom AppBar").Split(' ');
+  // of an element, and of a pattern as "Pattern.Property"
+  static readonly Dictionary<string, int> Properties = new Dictionary<string, int> {
+    {"BoundingRectangle", 30001}, {"ProcessId", 30002}, {"LocalizedControlType", 30004}, {"Name", Name}, {"HasKeyboardFocus", 30008},
+    {"IsKeyboardFocusable", 30009}, {"IsEnabled", IsEnabled}, {"AutomationId", AutomationId}, {"ClassName", 30012}, {"HelpText", 30013},
+    {"IsControlElement", 30016}, {"IsContentElement", 30017}, {"IsPassword", 30019}, {"IsOffscreen", 30022}, {"FrameworkId", 30024},
+    {"IsRequiredForForm", 30025}, {"Value.Value", Value}, {"Value.IsReadOnly", 30046}, {"RangeValue.Value", 30047},
+    {"RangeValue.IsReadOnly", 30048}, {"RangeValue.Minimum", 30049}, {"RangeValue.Maximum", 30050}, {"RangeValue.LargeChange", 30051},
+    {"RangeValue.SmallChange", 30052}, {"Toggle.ToggleState", ToggleState} };
+  static readonly SortedDictionary<string, int> Patterns = new SortedDictionary<string, int>(StringComparer.Ordinal) {
+    {"Invoke", 10000}, {"Selection", 10001}, {"Value", 10002}, {"RangeValue", 10003}, {"Scroll", 10004}, {"ExpandCollapse", 10005},
+    {"Grid", 10006}, {"GridItem", 10007}, {"MultipleView", 10008}, {"Window", 10009}, {"SelectionItem", 10010}, {"Dock", 10011},
+    {"Table", 10012}, {"TableItem", 10013}, {"Text", 10014}, {"Toggle", 10015}, {"Transform", 10016}, {"ScrollItem", 10017},
+    {"ItemContainer", 10019}, {"VirtualizedItem", 10020}, {"SynchronizedInput", 10021} };
+  static readonly Dictionary<int, string> Watched = new Dictionary<int, string> {
+    {Name, "AutomationElementIdentifiers.NameProperty"}, {Value, "ValuePatternIdentifiers.ValueProperty"},
+    {IsEnabled, "AutomationElementIdentifiers.IsEnabledProperty"}, {ToggleState, "TogglePatternIdentifiers.ToggleStateProperty"} };
+  const int Start = 0, End = 1, Character = 0, Word = 2, Subtree = 7;
+  const int NotEnabled = unchecked((int)0x80040200), NotAvailable = unchecked((int)0x80040201);
+
+  // Its message is the answer.
+  class Refusal : Exception { public Refusal(string text) : base(text) { } }
+
+  static IAutomation2 automation;
+  static IWalker walker;
+  static IElement root;
+  static readonly Dictionary<string, IElement> vars = new Dictionary<string, IElement>();
+
+  // The handler runs on threads of UI Automation.
+  [ComVisible(true)]
+  class Recorder : IPropertyChangedHandler {
+    public readonly ConcurrentQueue<object[]> Seen = new ConcurrentQueue<object[]>();
+    public void HandlePropertyChangedEvent(IElement sender, int property, object value) {
+      string id = "";
+      try { id = Text(sender, AutomationId); } catch (COMException e) when (e.HResult == NotAvailable) { }
+      Seen.Enqueue(new object[] { Watched[property], id, Convert.ToString(Readable(property, value)) });
+    }
   }
-  public static void Stop(AutomationElement element) {
-    Automation.RemoveAutomationPropertyChangedEventHandler(element, OnProperty);
+  static readonly Recorder recorder = new Recorder();
+
+  static string Form(object value) {
+    if (value == null) return "nil";
+    if (value is bool b) return b ? "t" : "nil";
+    if (value is string s) return "\"" + s.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"";
+    if (value is double d) return d.ToString("0.0###############", CultureInfo.InvariantCulture) + "d0";
+    if (value is IEnumerable list) { var parts = new List<string>(); foreach (var one in list) parts.Add(Form(one)); return "(" + string.Join(" ", parts) + ")"; }
+    if (value is IFormattable f) return f.ToString(null, CultureInfo.InvariantCulture);
+    return Form(value.ToString());
+  }
+  static object Readable(int property, object value) =>
+    property == ToggleState && value is int state ? new[] { "Off", "On", "Indeterminate" }[state] : value;
+
+  static object Get(IElement e, int property) => Readable(property, e.GetCurrentPropertyValue(property));
+  static string Text(IElement e, int property) => e.GetCurrentPropertyValue(property) as string ?? "";
+  static string Kind(IElement e) { int kind = (int)e.GetCurrentPropertyValue(ControlType) - 50000; return kind >= 0 && kind < Kinds.Length ? Kinds[kind] : "" + kind; }
+  static IEnumerable<IElement> Children(IElement e) { for (var c = walker.FirstChild(e); c != null; c = walker.NextSibling(c)) yield return c; }
+
+  // (KIND NAME AUTOMATION-ID CHILD...) of an element in the raw view.
+  static object Dump(IElement e) {
+    var parts = new List<object> { Kind(e), Text(e, Name), Text(e, AutomationId) };
+    foreach (var child in Children(e)) parts.Add(Dump(child));
+    return parts;
+  }
+  static IElement Find(IElement e, string id) {
+    if (Text(e, AutomationId) == id) return e;
+    foreach (var child in Children(e)) { var found = Find(child, id); if (found != null) return found; }
+    return null;
+  }
+
+  static IElement Element(string name) => name == "root" ? root : vars.TryGetValue(name, out var e) ? e : throw new Refusal("no element " + name);
+  static int Property(string name) => Properties.TryGetValue(name, out int id) ? id : throw new Refusal("no property " + name);
+  static T Pattern<T>(string element, string pattern) where T : class =>
+    Element(element).GetCurrentPattern(Patterns[pattern]) as T ?? throw new InvalidOperationException();
+  static IRange Document(string element) => Pattern<IText>(element, "Text").DocumentRange();
+
+  static void Call(string element, string method, string argument) {
+    switch (method) {
+      case "Invoke.Invoke": Pattern<IInvoke>(element, "Invoke").Invoke(); break;
+      case "Toggle.Toggle": Pattern<IToggle>(element, "Toggle").Toggle(); break;
+      case "Value.SetValue": Pattern<IValue>(element, "Value").SetValue(argument); break;
+      // a number comes after "#"
+      case "RangeValue.SetValue": Pattern<IRangeValue>(element, "RangeValue").SetValue(double.Parse(argument.Substring(1), CultureInfo.InvariantCulture)); break;
+      default: throw new Refusal("no method " + method);
+    }
+  }
+
+  static void CheckAutoSetFocus() {
+    if (automation.GetAutoSetFocus() != 0) throw new Refusal("AutoSetFocus is on: no command is done");
+  }
+
+  static object Run(string[] f) {
+    switch (f[0]) {
+      case "attach": {
+        vars.Clear(); root = null;
+        var hwnd = new IntPtr(long.Parse(f[1]));
+        GetWindowThreadProcessId(hwnd, out uint owner);
+        if (owner == 0 || owner != uint.Parse(f[2])) throw new Refusal("not a window of the process");
+        root = automation.ElementFromHandle(hwnd);
+        return true;
+      }
+      // find NAME AUTOMATION-ID: keep the element under NAME.
+      case "find": { var found = Find(root, f[2]); if (found != null) vars[f[1]] = found; return found != null; }
+      case "dump": return Dump(Element(f[1]));
+      case "kind": return Kind(Element(f[1]));
+      // get NAME PROPERTY: a property of the element, asked for now.
+      case "get": return Get(Element(f[1]), Property(f[2]));
+      case "patterns": { var names = new List<object>(); foreach (var p in Patterns) if (Element(f[1]).GetCurrentPattern(p.Value) != null) names.Add(p.Key); return names; }
+      // pattern NAME PATTERN PROPERTY: a property of a pattern, asked for now.
+      case "pattern": return Get(Element(f[1]), Property(f[2] + "." + f[3]));
+      // call NAME PATTERN METHOD [ARGUMENT]
+      case "call": Call(f[1], f[2] + "." + f[3], f.Length > 4 ? f[4] : null); return true;
+      case "set-focus":
+        if (Environment.GetEnvironmentVariable("CL_STACK_ACCESSKIT_FOCUS_TEST") != "1") throw new Refusal("refused: SetFocus takes the focus of the desktop");
+        Element(f[1]).SetFocus(); return true;
+      case "text": return Document(f[1]).GetText(-1);
+      case "selected-text": {
+        var all = new List<object>(); var ranges = Pattern<IText>(f[1], "Text").GetSelection();
+        for (int i = 0; i < ranges.Length(); i++) all.Add(ranges.Get(i).GetText(-1));
+        return all;
+      }
+      // select-text NAME START END: characters from the start of the document.
+      case "select-text": {
+        var range = Document(f[1]);
+        range.MoveEndpointByRange(End, range, Start);
+        range.MoveEndpointByUnit(End, Character, int.Parse(f[3]));
+        range.MoveEndpointByUnit(Start, Character, int.Parse(f[2]));
+        range.Select();
+        return range.GetText(-1);
+      }
+      // words NAME: the words the text unit Word steps over.
+      case "words": {
+        var range = Document(f[1]); var words = new List<object>();
+        range.MoveEndpointByRange(End, range, Start);
+        range.ExpandToEnclosingUnit(Word);
+        do words.Add(range.GetText(-1)); while (words.Count < 50 && range.Move(Word, 1) == 1);
+        return words;
+      }
+      case "watch": automation.AddPropertyChangedEventHandler(root, Subtree, IntPtr.Zero, recorder, new List<int>(Watched.Keys).ToArray()); return true;
+      case "unwatch": automation.RemovePropertyChangedEventHandler(root, recorder); return true;
+      // events: what the handler saw since the last call, ((PROPERTY AUTOMATION-ID VALUE)...).
+      case "events": { var seen = new List<object>(); while (recorder.Seen.TryDequeue(out var item)) seen.Add(item); return seen; }
+      // storm NAME COUNT: read the element COUNT times; how many reads answered.
+      case "storm": {
+        var e = Element(f[1]); int good = 0;
+        for (int i = 0; i < int.Parse(f[2]); i++) try { e.GetCurrentPropertyValue(Name); good++; } catch (COMException x) when (x.HResult == NotAvailable) { }
+        return good;
+      }
+      default: throw new Refusal("unknown command " + f[0]);
+    }
+  }
+
+  // The names .NET's client has for the errors of UI Automation.
+  static string What(Exception e) =>
+    e is Refusal ? e.Message : e.HResult == NotEnabled ? "ElementNotEnabledException"
+    : e.HResult == NotAvailable ? "ElementNotAvailableException" : e.GetType().Name;
+
+  static void Loop() {
+    string broken = null;
+    try {
+      automation = (IAutomation2)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("E22AD333-B25F-460C-83D0-0581107395C9")));
+      automation.PutAutoSetFocus(0);
+      CheckAutoSetFocus();
+      walker = automation.RawViewWalker();
+    } catch (Exception e) { broken = "no IUIAutomation2 with AutoSetFocus off, so no command is done: " + What(e); }
+    for (string line; (line = Console.In.ReadLine()) != null;) {
+      string answer;
+      try {
+        if (broken != null) throw new Refusal(broken);
+        CheckAutoSetFocus();
+        var value = Run(line.Split('\t'));
+        answer = "(:ok " + Form(value) + ")";
+      }
+      catch (Exception e) { answer = "(:error " + Form(What(e)) + ")"; }
+      Console.Out.WriteLine(answer.Replace("\r", "").Replace("\n", "\\n"));
+      Console.Out.Flush();
+    }
+  }
+
+  // Handlers need a thread without a message loop in the multithreaded apartment.
+  public static void Main() {
+    RequirePrivateDesktop();
+    var thread = new Thread(Loop);
+    thread.SetApartmentState(ApartmentState.MTA);
+    thread.Start();
+    thread.Join();
   }
 }
 '@
-
-$root = $null
-$vars = @{}
-
-function ConvertTo-Form($value) {
-  if ($null -eq $value) { return "nil" }
-  if ($value -is [bool]) { return $(if ($value) { "t" } else { "nil" }) }
-  if ($value -is [string]) { return '"' + $value.Replace('\', '\\').Replace('"', '\"') + '"' }
-  if ($value -is [enum]) { return ConvertTo-Form "$value" }
-  if ($value -is [double] -or $value -is [single]) { return ([double]$value).ToString("0.0###############", [cultureinfo]::InvariantCulture) + "d0" }
-  if ($value -is [valuetype]) { return ([IFormattable]$value).ToString($null, [cultureinfo]::InvariantCulture) }
-  if ($value -is [System.Collections.IEnumerable]) { return "(" + ((@($value) | ForEach-Object { ConvertTo-Form $_ }) -join " ") + ")" }
-  return ConvertTo-Form "$value"
-}
-
-function Get-Kind($element) { $element.Current.ControlType.ProgrammaticName -replace '^ControlType\.', '' }
-
-# (KIND NAME AUTOMATION-ID CHILD...) of an element in the raw view.
-function Get-Dump($element) {
-  $walker = [System.Windows.Automation.TreeWalker]::RawViewWalker
-  $parts = [System.Collections.Generic.List[object]]::new()
-  $parts.Add((Get-Kind $element)); $parts.Add($element.Current.Name); $parts.Add($element.Current.AutomationId)
-  $child = $walker.GetFirstChild($element)
-  while ($child) { $parts.Add((Get-Dump $child)); $child = $walker.GetNextSibling($child) }
-  return , $parts.ToArray()
-}
-
-function Get-Element($name) { if ($name -eq "root") { $root } elseif ($vars.ContainsKey($name)) { $vars[$name] } else { throw "no element $name" } }
-
-function Get-PatternType([string]$name) {
-  [AppDomain]::CurrentDomain.GetAssemblies() | ForEach-Object { $_.GetType("System.Windows.Automation.${name}Pattern") } | Where-Object { $_ } | Select-Object -First 1
-}
-
-function Get-Pattern($element, [string]$name) { $element.GetCurrentPattern((Get-PatternType $name)::Pattern) }
-
-# By a method: PowerShell drops the exception of a property such as
-# $element.Current.Name and answers nothing for an element that is gone.
-function Get-Property($element, [type]$type, [string]$name) { $element.GetCurrentPropertyValue($type::"${name}Property") }
-function Invoke-Command1([string[]]$f) {
-  switch ($f[0]) {
-    "attach" {
-      $script:vars = @{}
-      $hwnd = [IntPtr]::new([long]$f[1]); $owner = [uint32]0
-      [void][Native]::GetWindowThreadProcessId($hwnd, [ref]$owner)
-      if ($owner -eq 0 -or $owner -ne [uint32]$f[2]) { throw "not a window of the process" }
-      $script:root = [System.Windows.Automation.AutomationElement]::FromHandle($hwnd)
-      return $true
-    }
-    # find NAME AUTOMATION-ID: keep the element under NAME.
-    "find" {
-      $condition = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::AutomationIdProperty, $f[2])
-      $found = $root.FindFirst([System.Windows.Automation.TreeScope]::Subtree, $condition)
-      if ($found) { $vars[$f[1]] = $found }
-      return [bool]$found
-    }
-    "dump" { return , (Get-Dump (Get-Element $f[1])) }
-    "kind" { return Get-Kind (Get-Element $f[1]) }
-    # get NAME PROPERTY: a property of the element, asked for now.
-    "get" {
-      $value = Get-Property (Get-Element $f[1]) ([System.Windows.Automation.AutomationElement]) $f[2]
-      if ($value -is [System.Windows.Rect]) { return , @($value.X, $value.Y, $value.Width, $value.Height) }
-      return $value
-    }
-    "patterns" { return , @((Get-Element $f[1]).GetSupportedPatterns() | ForEach-Object { ($_.ProgrammaticName -replace 'PatternIdentifiers\.Pattern$', '') } | Sort-Object) }
-    # pattern NAME PATTERN PROPERTY: a property of a pattern, asked for now.
-    "pattern" { return Get-Property (Get-Element $f[1]) (Get-PatternType $f[2]) $f[3] }
-    # call NAME PATTERN METHOD [ARGUMENT]: a string, or a number after "#".
-    "call" {
-      $pattern = Get-Pattern (Get-Element $f[1]) $f[2]
-      $arguments = @($f | Select-Object -Skip 4 | ForEach-Object { if ($_.StartsWith("#")) { [double]::Parse($_.Substring(1), [cultureinfo]::InvariantCulture) } else { $_ } })
-      [void]$pattern.($f[3]).Invoke($arguments)
-      return $true
-    }
-    "set-focus" { (Get-Element $f[1]).SetFocus(); return $true }
-    "text" { return (Get-Pattern (Get-Element $f[1]) "Text").DocumentRange.GetText(-1) }
-    "selected-text" { return , @((Get-Pattern (Get-Element $f[1]) "Text").GetSelection() | ForEach-Object { $_.GetText(-1) }) }
-    # select-text NAME START END: characters from the start of the document.
-    "select-text" {
-      $range = (Get-Pattern (Get-Element $f[1]) "Text").DocumentRange
-      $start = [System.Windows.Automation.Text.TextPatternRangeEndpoint]::Start; $end = [System.Windows.Automation.Text.TextPatternRangeEndpoint]::End
-      $character = [System.Windows.Automation.Text.TextUnit]::Character
-      $range.MoveEndpointByRange($end, $range, $start)
-      [void]$range.MoveEndpointByUnit($end, $character, [int]$f[3])
-      [void]$range.MoveEndpointByUnit($start, $character, [int]$f[2])
-      $range.Select()
-      return $range.GetText(-1)
-    }
-    # words NAME: the words the text unit Word steps over.
-    "words" {
-      $range = (Get-Pattern (Get-Element $f[1]) "Text").DocumentRange.Clone()
-      $start = [System.Windows.Automation.Text.TextPatternRangeEndpoint]::Start; $end = [System.Windows.Automation.Text.TextPatternRangeEndpoint]::End
-      $range.MoveEndpointByRange($end, $range, $start)
-      $range.ExpandToEnclosingUnit([System.Windows.Automation.Text.TextUnit]::Word)
-      $words = [System.Collections.Generic.List[object]]::new()
-      do { $words.Add($range.GetText(-1)) } while ($words.Count -lt 50 -and $range.Move([System.Windows.Automation.Text.TextUnit]::Word, 1) -eq 1)
-      return , $words.ToArray()
-    }
-    "watch" { [Recorder]::Watch($root); return $true }
-    "unwatch" { [Recorder]::Stop($root); return $true }
-    # events: what the handlers saw since the last call, ((PROPERTY AUTOMATION-ID VALUE)...).
-    "events" {
-      $seen = [System.Collections.Generic.List[object]]::new(); $item = $null
-      while ([Recorder]::Seen.TryDequeue([ref]$item)) { $seen.Add($item) }
-      return , $seen.ToArray()
-    }
-    # storm NAME COUNT: read the element COUNT times; how many reads answered.
-    "storm" {
-      $element = Get-Element $f[1]; $good = 0
-      foreach ($i in 1..[int]$f[2]) { try { [void](Get-Property $element ([System.Windows.Automation.AutomationElement]) "Name"); $good++ } catch [System.Windows.Automation.ElementNotAvailableException] { } }
-      return $good
-    }
-    default { throw "unknown command $($f[0])" }
-  }
-}
-
-while ($null -ne ($line = [Console]::In.ReadLine())) {
-  try { $answer = "(:ok " + (ConvertTo-Form (Invoke-Command1 $line.Split("`t"))) + ")" }
-  catch {
-    $e = $_.Exception
-    while ($e.InnerException) { $e = $e.InnerException }
-    $answer = "(:error " + (ConvertTo-Form $e.GetType().Name) + ")"
-  }
-  [Console]::Out.WriteLine($answer.Replace("`r", "").Replace("`n", '\n'))
-  [Console]::Out.Flush()
-}
+[Client]::Main()

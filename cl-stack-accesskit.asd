@@ -30,6 +30,22 @@
   ;; Overlays: lib/<os>-<arch>/ per platform, from the :native-library component.
   :properties (:cl-repo (:provides ("cl-stack-accesskit"))))
 
+;; Runs a process on a private Windows desktop, so that a test with a UI Automation client cannot
+;; take the focus of the person at the machine. It needs no AccessKit. Windows and SBCL only.
+(defsystem "cl-stack-accesskit/desktop"
+  :version "0.24.0.0"
+  :description "Run a command on a private Windows desktop and watch that it never comes to the front of ours"
+  :depends-on ("cffi")
+  :pathname "desktop"
+  :serial t
+  :components ((:file "package")
+               (:module "windows"
+                :pathname ""
+                :serial t
+                :if-feature (:and :os-windows :x86-64 :sbcl)
+                :components ((:file "native")
+                             (:file "desktop")))))
+
 ;; The binding generator: a development tool, loaded by the tests and by whoever
 ;; refreshes src/bindings.lisp. cl-stack-accesskit does not load it.
 (defsystem "cl-stack-accesskit/generator"
@@ -48,6 +64,7 @@
 ;; Lisp images that are meant to die.
 (defsystem "cl-stack-accesskit/tests"
   :depends-on ("cl-stack-accesskit"
+               "cl-stack-accesskit/desktop"
                "cl-stack-accesskit/generator"
                "cffi"
                "bordeaux-threads"
@@ -63,8 +80,21 @@
                (:file "tree-test")
                (:file "refusal-test")
                (:file "adapter-test")
-               (:file "client-test")
-               (:file "abort-test"))
+               (:file "abort-test")
+               (:file "review-test")
+               ;; its last case runs cl-stack-accesskit/client-tests
+               (:file "desktop-test"))
   :perform (test-op (o c)
                     (unless (symbol-call :rove :run c)
                       (error "tests failed for ~A" (component-name c)))))
+
+;; The cases that use a UI Automation client. They refuse to run on the desktop of the person at
+;; the machine: the suite above loads and runs them in a Lisp on a private one.
+(defsystem "cl-stack-accesskit/client-tests"
+  :depends-on ("cl-stack-accesskit/tests")
+  :pathname "tests"
+  :serial t
+  :components ((:file "client-cases")
+               (:file "client-test")
+               (:file "client-more-test"))
+  :in-order-to ((test-op (test-op "cl-stack-accesskit/tests"))))

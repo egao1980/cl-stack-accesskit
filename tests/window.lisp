@@ -116,6 +116,8 @@ PREDICATE answered last."
 (defvar *client* nil "The client of this run; one process serves every case.")
 
 (defun start-client ()
+  "The client can take the focus of its desktop, so there is none on a desktop that is not private."
+  (desktop:require-private-desktop)
   (let* ((process (uiop:launch-program
                    (list "pwsh" "-NoProfile" "-File" (uiop:native-namestring (system-file "tests/uia-client.ps1")))
                    :input :stream :output :stream :external-format :utf-8))
@@ -169,3 +171,7 @@ PREDICATE answered last."
 
 (defun attach (window)
   (ask "attach" window (user32 "GetCurrentProcessId" :uint32)))
+
+(defun element (id)
+  "Find the element with the author id ID and keep it in the client under that name."
+  (ask "find" id id))

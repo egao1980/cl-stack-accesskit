@@ -62,6 +62,19 @@ jobs:
           New-Item -ItemType Directory -Force -Path native-bundle | Out-Null
           Copy-Item -Path "lib\${{ matrix.os }}-${{ matrix.arch }}\*" -Destination native-bundle -Recurse -Force
 
+      # A new compiler on the runner gives another file than the tested one: load
+      # it and ask for its version before anybody else does.
+      - name: Load the library and check its version (Windows)
+        shell: pwsh
+        env:
+          PACKAGE_VERSION: ${{ needs.resolve-version.outputs.version }}
+        run: |
+          $dll = (Resolve-Path "native-bundle\accesskit.dll").Path
+          Add-Type -Namespace Native -Name Check -MemberDefinition "[DllImport(@`"$dll`")] public static extern System.IntPtr cl_stack_accesskit_version();"
+          $version = [Runtime.InteropServices.Marshal]::PtrToStringUTF8([Native.Check]::cl_stack_accesskit_version())
+          Write-Host "accesskit.dll loads and says it is version $version"
+          if (-not "$env:PACKAGE_VERSION.".StartsWith("$version.")) { throw "the library is version $version, the package is $env:PACKAGE_VERSION" }
+
       - name: Upload native artifact
         uses: actions/upload-artifact@v6
         with:
@@ -84,6 +97,7 @@ jobs:
         cl-stack-accesskit.asd
         src
         generator
+        desktop
         vendor
         LICENSE
         LICENSES

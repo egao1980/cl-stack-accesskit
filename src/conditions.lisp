@@ -59,10 +59,10 @@
 
 (define-condition accesskit-invalid-tree (accesskit-error)
   ((reason :initarg :reason :reader accesskit-invalid-tree-reason
-           :documentation "One of :DUPLICATE-NODE :DUPLICATE-CHILD :MISSING-ROOT :MISSING-CHILD :ORPHAN-NODE :CYCLE :MISSING-FOCUS :MISSING-REFERENCE :TEXT-RUN :TEXT-SELECTION.")
+           :documentation "One of :DUPLICATE-NODE :DUPLICATE-CHILD :MISSING-ROOT :MISSING-CHILD :ORPHAN-NODE :CYCLE :MOVED-TEXT-RUN :MISSING-FOCUS :MISSING-REFERENCE :TEXT-RUN :TEXT-SELECTION :LINE-LINK :DEPTH.")
    (ids :initarg :ids :reader accesskit-invalid-tree-ids
         :documentation "The ids of the nodes concerned, a list."))
-  (:documentation "The nodes are valid one by one and do not make a tree. AccessKit ends the process for it, now or when a client reads the node. Restart of UPDATE-ACCESSKIT-ADAPTER: CONTINUE (send nothing).")
+  (:documentation "The nodes are valid one by one and do not make a tree. AccessKit ends the process for it, now or when a client reads the node, or answers wrongly. Restart of UPDATE-ACCESSKIT-ADAPTER: CONTINUE (send nothing).")
   (:report (lambda (condition stream)
              (format stream "The accessibility tree is not valid: ~A~{ ~D~}."
                      (accesskit-invalid-tree-reason condition)
@@ -70,10 +70,12 @@
 
 (define-condition accesskit-adapter-error (accesskit-error)
   ((reason :initarg :reason :reader accesskit-adapter-error-reason
-           :documentation "One of :NO-WINDOW :OTHER-PROCESS :WRONG-THREAD :WINDOW-VISIBLE :WINDOW-HAS-ADAPTER :FREED :BUSY :UNSUPPORTED-PLATFORM.")
+           :documentation "One of :NO-WINDOW :OTHER-PROCESS :WRONG-THREAD :WINDOW-VISIBLE :WINDOW-HAS-ADAPTER :FREED :BUSY :UNSUPPORTED-PLATFORM; or :EXIT, which is never signalled: the last error of an adapter whose tree or action function was left without an error, by a THROW for example.")
    (adapter :initarg :adapter :initform nil :reader accesskit-adapter-error-adapter
             :documentation "The adapter, or NIL when it was being made."))
   (:documentation "An adapter cannot be made or used so. AccessKit would end the process or corrupt it. Restart: CONTINUE (do nothing and return NIL).")
   (:report (lambda (condition stream)
-             (format stream "The accessibility adapter cannot be made or used so: ~A."
-                     (accesskit-adapter-error-reason condition)))))
+             (if (eq :exit (accesskit-adapter-error-reason condition))
+                 (format stream "A function of the accessibility adapter was left without an error; the exit was stopped.")
+                 (format stream "The accessibility adapter cannot be made or used so: ~A."
+                         (accesskit-adapter-error-reason condition))))))
