@@ -188,11 +188,13 @@ WITH-NATIVE has it."
   "Check TREE as an adapter would, but for its depth, which matters only to a served tree;
 make its native update, and return the text AccessKit writes for it
 (accesskit_tree_update_debug). For tests and for looking. The text holds everything the
-tree holds, values of fields included."
+tree holds, values of fields included. With no library loaded it looks for one, and signals
+ACCESSKIT-LIBRARY-NOT-FOUND as LOAD-ACCESSKIT-LIBRARY does; after CONTINUE the value is NIL."
   (let ((change (read-tree tree)))
-    (with-accesskit-float-traps
-      (with-native-update (update change)
-        (take-string (cl-stack-accesskit.ffi:accesskit-tree-update-debug update))))))
+    (when (or (accesskit-library-path) (load-accesskit-library))
+      (with-accesskit-float-traps
+        (with-native-update (update change)
+          (take-string (cl-stack-accesskit.ffi:accesskit-tree-update-debug update)))))))
 
 ;;; --- requests ---
 

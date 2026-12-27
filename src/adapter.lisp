@@ -261,15 +261,16 @@ ACCESSKIT-ADAPTER-ERROR with the reason :EXIT. An error of TREE inside
 UPDATE-ACCESSKIT-ADAPTER is that function's own.
 
 Run the message loop of WINDOW inside WITH-ACCESSKIT-FLOAT-TRAPS. Signals
-ACCESSKIT-ADAPTER-ERROR, with the reason :UNSUPPORTED-PLATFORM where AccessKit has no
-library; its restart CONTINUE returns NIL."
+ACCESSKIT-ADAPTER-ERROR, with the reason :LIBRARY-MISSING where no library is loaded and
+:UNSUPPORTED-PLATFORM where AccessKit has none; its restart CONTINUE returns NIL."
   (check-type window window-handle)
   (check-type tree function-name-or-function)
   (check-type action function-name-or-function)
   (check-type wanted (or null function-name-or-function))
   (check-type error-function (or null function-name-or-function))
   (or-nothing
-    (let ((problem (or (window-problem window)
+    (let ((problem (or (library-problem)
+                       (window-problem window)
                        (and (served-p window) :window-has-adapter))))
       (when problem
         (error 'accesskit-adapter-error :reason problem)))
