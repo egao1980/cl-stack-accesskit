@@ -19,7 +19,8 @@ scripts/build-accesskit.ps1 from the archive's static library, unmodified, with
 the static C runtime of Microsoft Visual C++ and one added function,
 cl_stack_accesskit_version, which answers "0.24.0".
 
-Compiled into that static library (texts in LICENSES/, sources in LICENSES/ORIGIN):
+Compiled into the static library for Windows (texts in LICENSES/, sources in
+LICENSES/ORIGIN):
 
   accesskit 0.25.2, accesskit_consumer 0.39.3, accesskit_windows 0.35.3
                        Apache-2.0 or MIT, and BSD 3-clause for the parts from
@@ -46,6 +47,30 @@ Compiled into that static library (texts in LICENSES/, sources in LICENSES/ORIGI
 The C runtime of Microsoft Visual C++ is linked in statically, as object code,
 under the terms of the Visual Studio licence for distributable code.
 
+macOS and Linux: libaccesskit.dylib and libaccesskit.so are linked by
+scripts/build-accesskit.sh from the archive's static library for that system,
+unmodified, with the functions of shim/accesskit-shim.c and
+cl_stack_accesskit_version added. They use the C library of the system.
+
+Compiled into them: the crates of LICENSES/CRATES.tsv, which has for each one the
+version, the system, the place of its licence files and the text here. In short:
+
+  Apache-2.0 or MIT    most of them
+  MIT                  endi, objc2*, phf*, slab, tracing*, winnow, zbus*,
+                       zcheapstr, zvariant*
+  Unlicense or MIT     memchr, used here under MIT
+  Apache-2.0, Apache-2.0 with the LLVM exception, or MIT
+                       linux-raw-sys, rustix
+  Zlib                 foldhash
+  Apache-2.0, MIT or Zlib
+                       miniz_oxide
+  Apache-2.0 or MIT, and Unicode's licence for its data
+                       unicode-ident
+  Apache-2.0 or MIT, and BSD 3-clause for the parts from Chromium
+                       accesskit*
+
+and the Rust standard library with rustc-demangle, as for Windows. LICENSES/ORIGIN
+names what is not settled yet; those libraries are not to be distributed before.
 These texts must travel with every copy of the library: the package ships
 LICENSE, NOTICE and LICENSES/ beside the overlay.
 
