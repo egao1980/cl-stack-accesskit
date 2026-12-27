@@ -1,3 +1,6 @@
+The package ships the library for Windows x86-64 and Linux x86-64. It does not ship one
+for macOS arm64: see NOT SETTLED at the end.
+
 The licence texts of what is compiled into the library: into
 lib/windows-amd64/accesskit.dll the files listed here; into
 lib/linux-amd64/libaccesskit.so and lib/darwin-arm64/libaccesskit.dylib the files
@@ -125,7 +128,7 @@ Notes
 CRATES.tsv, for Linux and macOS
 
 One line for each licence, copying or notice file of a Rust crate: crate, version,
-systems whose library has it, URL, bytes, SHA-256, and the file here with that text.
+systems whose library has it, URL, bytes, SHA-256, the file here with that text, and a note.
 A text that several crates share byte for byte is here once.
 
 - Fetched 2026-12-27 through GitHub's API from the crate's own repository, at the
@@ -136,15 +139,20 @@ A text that several crates share byte for byte is here once.
   link to the one above it is left out.
 - atspi-common and atspi-proxies 0.13.0 have no tag. The commit is that of the release
   of atspi 0.29.0. Their texts have not changed since 2023.
+- siphasher 1.0.2 has only COPYING, a notice with the copyright lines that names
+  Apache-2.0 or MIT and two files, LICENSE-APACHE and LICENSE-MIT, that were not there.
+  The project added both later. They are from that later commit, 07a910ae2ad3 of
+  2026-06-17, not from the linked version. LICENSE-MIT has no copyright line of its own
+  and LICENSE-APACHE only the empty one of its appendix, so nothing in them contradicts
+  COPYING. Fetched 2026-12-27.
 - miniz_oxide 0.9.1 has no tag. The commit is the one that raised the version after
   0.9.0. The crate's LICENSE has not changed since 2024.
 - addr2line, gimli, miniz_oxide and rustc-demangle came with Rust's standard library;
   their versions are those in the paths of the library's debug information.
 
-NOT SETTLED. Do not publish the library of that system before it is:
+NOT SETTLED, https://github.com/egao1980/cl-stack-accesskit/issues/4. The library for
+macOS is not published before it is:
 
-- Linux, siphasher 1.0.2: the repository has only COPYING, a notice that names
-  Apache-2.0 or MIT and two files that are not there.
 - macOS, objc2-encode 4.1.0: the repository has only LICENSE.md at that tag. It names
   the MIT licence by a link, has no text and no copyright line, and says that the
   crates are derived from Apple's SDKs and that the author does not know whether

@@ -1,5 +1,6 @@
 cl-stack-accesskit bundles the AccessKit library for C, distributed as platform
-overlays of the package. The Lisp code of the binding is under the MIT license
+overlays of the package: windows-amd64 and linux-amd64. The macOS library is not
+distributed (egao1980/cl-stack-accesskit issue 4). The Lisp code of the binding is under the MIT license
 (LICENSE). The bundled library is not.
 
 AccessKit C bindings 0.24.0
@@ -70,7 +71,7 @@ version, the system, the place of its licence files and the text here. In short:
                        accesskit*
 
 and the Rust standard library with rustc-demangle, as for Windows. LICENSES/ORIGIN
-names what is not settled yet; those libraries are not to be distributed before.
+names what is not settled yet for macOS; that library is not to be distributed before.
 These texts must travel with every copy of the library: the package ships
 LICENSE, NOTICE and LICENSES/ beside the overlay.
 
