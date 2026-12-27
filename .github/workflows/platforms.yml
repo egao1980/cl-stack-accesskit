@@ -52,6 +52,8 @@ jobs:
       - run: echo "CL_STACK_UI_MAY_SHOW=${{ runner.environment == 'github-hosted' && '1' || '0' }}" >> "$GITHUB_ENV"
       - name: Link and check the library
         if: ${{ !startsWith(matrix.leg, 'linux-arm64') }}
+        env:
+          LINKED_CRATES: ${{ runner.environment == 'github-hosted' && '1' || '' }}
         run: ./scripts/build-accesskit.sh
       # The accessibility bus and a client for it, from the distribution.
       - uses: egao1980/cl-stack-sdl3/.github/actions/virtual-display@main

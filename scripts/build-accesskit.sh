@@ -5,6 +5,8 @@
 # (Windows; -Vendor is only there).
 # Usage: ./scripts/build-accesskit.sh
 # Env: DEST_DIR (optional; default lib/<os>-<arch>)
+#      LINKED_CRATES=1 (optional): print which Rust crates are in the library, for
+#      LICENSES/. Needs python3.
 # Needs: a C compiler (gcc, or the Xcode command line tools), curl, unzip,
 # sha256sum or shasum, nm.
 #
@@ -62,7 +64,8 @@ echo "==> sha256 ok: $(basename "$zip") ($ZIP_BYTES bytes)"
 build="$ROOT/build/link-$VERSION-$pair"
 rm -rf "$build"
 mkdir -p "$build/archive" "$build/work"
-unzip -q "$zip" "accesskit-c-$VERSION/$static" "accesskit-c-$VERSION/include/accesskit.h" -d "$build/archive"
+unzip -q "$zip" "accesskit-c-$VERSION/$static" "accesskit-c-$VERSION/include/accesskit.h" \
+  "accesskit-c-$VERSION/Cargo.lock" -d "$build/archive"
 src="$build/archive/accesskit-c-$VERSION"
 check "$src/$static" "$static" "$static_bytes" "$static_sha256"
 check "$src/include/accesskit.h" include/accesskit.h "$HEADER_BYTES" "$HEADER_SHA256"
@@ -82,16 +85,22 @@ if [[ "$pair" == linux-* ]]; then
   cat > exports.map <<'EOF'
 { global: accesskit_*; cl_stack_accesskit_*; local: *; };
 EOF
-  "${CC:-cc}" -shared "${flags[@]}" -o "$lib" "${sources[@]}" "$src/$static" \
-    -Wl,-soname,"$lib" -Wl,--version-script=exports.map -Wl,--gc-sections -Wl,-s \
-    -Wl,--no-undefined -Wl,-z,relro -Wl,-z,now -lgcc_s -lpthread -ldl -lm -lrt -lc
+  link() { # file flag...
+    "${CC:-cc}" -shared "${flags[@]}" -o "$1" "${sources[@]}" "$src/$static" \
+      -Wl,-soname,"$lib" -Wl,--version-script=exports.map -Wl,--gc-sections "${@:2}" \
+      -Wl,--no-undefined -Wl,-z,relro -Wl,-z,now -lgcc_s -lpthread -ldl -lm -lrt -lc
+  }
+  link "$lib" -Wl,-s
 else
   printf '_accesskit_*\n_cl_stack_accesskit_*\n' > exports.txt
   # The linker signs an arm64 library itself (ad hoc); nothing may change the
   # file afterwards, so it also strips.
-  "${CC:-cc}" -dynamiclib -mmacosx-version-min=12.0 "${flags[@]}" -o "$lib" "${sources[@]}" "$src/$static" \
-    -install_name "@rpath/$lib" -Wl,-exported_symbols_list,exports.txt -Wl,-dead_strip -Wl,-S -Wl,-x \
-    -framework AppKit -framework Foundation -framework CoreFoundation -lobjc -liconv
+  link() { # file flag...
+    "${CC:-cc}" -dynamiclib -mmacosx-version-min=12.0 "${flags[@]}" -o "$1" "${sources[@]}" "$src/$static" \
+      -install_name "@rpath/$lib" -Wl,-exported_symbols_list,exports.txt -Wl,-dead_strip "${@:2}" \
+      -framework AppKit -framework Foundation -framework CoreFoundation -lobjc -liconv
+  }
+  link "$lib" -Wl,-S -Wl,-x
 fi
 
 # --- check what it exports and imports ----------------------------------------
@@ -121,6 +130,15 @@ echo "==> needs: $(tr '\n' ' ' <<<"$needed")"
 if grep -vE "$allowed" <<<"$needed"; then
   echo "$lib needs a library a plain system may lack" >&2
   exit 1
+fi
+
+# --- the crates in it, on request ---------------------------------------------
+if [[ -n "${LINKED_CRATES:-}" ]]; then
+  link "$lib.symbols"
+  nm "$lib.symbols" > symbols.txt
+  strings -a "$lib.symbols" > strings.txt
+  echo "==> crates (name, version, symbols, versions in paths; ? for no evidence):"
+  python3 "$ROOT/scripts/linked-crates.py" symbols.txt strings.txt "$src/Cargo.lock"
 fi
 
 # --- stage --------------------------------------------------------------------
