@@ -16,6 +16,10 @@ on:
         description: "Which legs, a JSON array of: linux-amd64-x11, linux-amd64-wayland, linux-arm64-x11, darwin-arm64, darwin-arm64-hosted"
         required: false
         default: '["linux-amd64-x11","darwin-arm64"]'
+      sbcl:
+        description: SBCL version on hosted runners
+        required: false
+        default: "2.6.7"
 
 permissions:
   contents: read
@@ -72,6 +76,8 @@ jobs:
             pid="$(ps -o ppid= -p "$pid" | tr -d ' ')"
           done
       - uses: egao1980/cl-repository/.github/actions/setup-lisp@main
+        with:
+          sbcl-version: ${{ inputs.sbcl || '2.6.7' }}
       - uses: egao1980/cl-repository/.github/actions/ci@main
         with:
           phase: install
@@ -91,4 +97,5 @@ jobs:
             "$lldb" --batch -o "target create '$program' --core '$core'" -o 'thread info' -o 'register read' \
               -o 'disassemble --pc --count 6' -o 'thread backtrace --count 30' -o 'thread list' \
               -o 'thread backtrace all --count 14' 2>&1 | cut -c1-240 | head -500
+            python3 -I scripts/core-signals.py "$core"
           done
