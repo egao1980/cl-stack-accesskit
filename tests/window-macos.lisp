@@ -17,10 +17,12 @@
   `(cffi:foreign-funcall "objc_msgSend" :pointer ,object :pointer (selector ,message) ,@types-and-values))
 
 (defmacro with-pool (&body body)
+  "BODY in an autorelease pool, with the float traps masked: AppKit computes with them."
   (let ((pool (gensym "POOL")))
-    `(let ((,pool (cffi:foreign-funcall "objc_autoreleasePoolPush" :pointer)))
-       (unwind-protect (progn ,@body)
-         (cffi:foreign-funcall "objc_autoreleasePoolPop" :pointer ,pool :void)))))
+    `(ak:with-accesskit-float-traps
+       (let ((,pool (cffi:foreign-funcall "objc_autoreleasePoolPush" :pointer)))
+         (unwind-protect (progn ,@body)
+           (cffi:foreign-funcall "objc_autoreleasePoolPop" :pointer ,pool :void))))))
 
 (defun window-class ()
   "A subclass of NSWindow, as SDL has one."

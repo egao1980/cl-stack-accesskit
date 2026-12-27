@@ -23,11 +23,13 @@ of the result."
 
 (defmacro with-autorelease-pool (&body body)
   "BODY, after which the objects that AppKit and AccessKit left to the pool are released: a
-Lisp caller has no pool around it."
+Lisp caller has no pool around it. The float traps are masked: an error in the middle of
+AppKit, such as when it starts, would leave its locks taken."
   (let ((pool (gensym "POOL")))
-    `(let ((,pool (pool-push)))
-       (unwind-protect (progn ,@body)
-         (pool-pop ,pool)))))
+    `(with-accesskit-float-traps
+       (let ((,pool (pool-push)))
+         (unwind-protect (progn ,@body)
+           (pool-pop ,pool))))))
 
 (deftype window-handle ()
   "A pointer to an NSWindow."
