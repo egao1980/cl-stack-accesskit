@@ -17,7 +17,7 @@ standard library compiled in: see [NOTICE](NOTICE) and [LICENSES/](LICENSES/ORIG
 
 | | |
 |--|--|
-| ASDF | `cl-stack-accesskit` (and `cl-stack-accesskit/generator`, a development tool) |
+| ASDF | `cl-stack-accesskit` (and `cl-stack-accesskit/generator`, a development tool, and `cl-stack-accesskit/desktop`, for tests with a UI Automation client) |
 | Version | `0.24.0.0`: AccessKit's C bindings 0.24.0 plus the package revision |
 | GHCR | `ghcr.io/egao1980/cl-systems/cl-stack-accesskit:0.24.0.0` |
 | Tracks | [egao1980/cl-stack#1240](https://github.com/egao1980/cl-stack/issues/1240) (slice UI5) |
@@ -125,7 +125,31 @@ cl-repo.cmd test
 
 They need a desktop session, PowerShell 7 (`pwsh`) for the UI Automation client in a
 second process, and the staged library. The windows of the tests are never shown,
-but two that become visible far outside every screen, without activation. The client
-looks at those windows only and never takes the focus: it turns UI Automation's
-`AutoSetFocus` off, and stops the run if a window of the tests comes to the front. Some
+but two that become visible far outside every screen, without activation. Some
 cases start Lisp images that are meant to die.
+
+**The cases with a client run on a private Windows desktop.** UI Automation can bring
+the window it acts on to the front, a hidden one too, and so take the focus from the
+person at the machine. The client turns `AutoSetFocus` off, but that is not enough: the
+focus was once taken with it off, and the cause is not known. So:
+
+- These cases are a system of their own, `cl-stack-accesskit/client-tests`. The last case
+  of the suite starts a second Lisp on a new private desktop, which loads and runs them.
+  It passes when all of them passed, and says how many ran.
+- While it runs, and five seconds after, the suite watches the desktop it was started
+  from. If a window of the run comes to the front there, the run is ended and the case
+  fails.
+- On any other desktop the cases and `tests/uia-client.ps1` refuse to start, in a REPL too.
+- One case, `a-client-sets-the-focus`, asks for the focus itself. It is skipped unless
+  `CL_STACK_ACCESSKIT_FOCUS_TEST` is `1`. It runs on the private desktop too.
+
+`cl-stack-accesskit/desktop` does this for any test (Windows, SBCL):
+
+```lisp
+(cl-stack-accesskit.desktop:run-on-private-desktop '("pwsh" "-NoProfile" "-File" "x.ps1")) ; => exit code
+(cl-stack-accesskit.desktop:private-desktop-value "(run-my-cases)" :systems '("my/client-tests")
+                                                  :package "MY/TESTS")                      ; => the value
+(cl-stack-accesskit.desktop:require-private-desktop) ; an error on any other desktop: call it before a client
+```
+
+Do not call `SwitchDesktop`: it takes the person's whole screen.
