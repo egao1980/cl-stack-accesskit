@@ -1,7 +1,8 @@
 (in-package #:cl-stack-accesskit/tests)
 
-;;; Helpers of the contract tests (slice UI5). They use public names only and
-;;; read the vendored header by themselves, not through the generator.
+;;; Helpers of the contract tests (slice UI5, on macOS and Linux slice UI6). They use public
+;;; names only. The window and its client are in window.lisp for Windows, window-macos.lisp
+;;; and window-unix.lisp, with the same names.
 
 (defvar *zero* 0d0 "A zero the compiler cannot fold, for the float-trap test.")
 
@@ -168,6 +169,9 @@ be missing."
     (if (typep condition 'ak:accesskit-invalid-tree)
         (ak:accesskit-invalid-tree-reason condition)
         condition)))
+
+(defun seconds ()
+  (/ (get-internal-real-time) internal-time-units-per-second))
 
 (defun quiet-counts-p ()
   "No native object of the Lisp layer is waiting for its end, adapters aside."

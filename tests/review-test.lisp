@@ -39,111 +39,10 @@
             (values (read-from-string output t nil :start (+ start (length "VALUE ")))))
           (list exit output)))))
 
-;;; --- every exit from the functions of the caller (H7) ---
-
-(defun exhaust-the-stack (n)
-  (+ n (exhaust-the-stack (1+ n))))
-
-(defun abort-by-interrupt ()
-  "What a developer does in a REPL: another thread interrupts this one with ABORT."
-  (let ((thread (bt:current-thread)))
-    (bt:make-thread (lambda () (bt:interrupt-thread thread #'abort)))
-    (loop repeat 500 do (sleep 1/100))))
-
-(defun left-by (leave &optional (error-function #'list))
-  "Serve a window whose tree function is left by LEAVE when the first client comes: what
-WAKE does then, what the last error is, where the error function heard of it, and, after
-more messages, what an update answers once the tree function works."
-  (let ((broken t) (heard '()))
-    (with-window (window)
-      (ak:with-accesskit-adapter (adapter window :tree (lambda () (if broken (funcall leave) (form-tree)))
-                                                 :action #'list
-                                                 :error-function (lambda (condition where)
-                                                                   (push where heard)
-                                                                   (funcall error-function condition where)))
-        (let ((arrived (catch 'out
-                         (with-simple-restart (abort "Leave the message.")
-                           (handler-case (progn (wake window) :returned)
-                             (serious-condition () :signalled)))))
-              (last-error (ak:accesskit-adapter-last-error adapter)))
-          (wake window)
-          (send-message window +wm-setfocus+)
-          (send-message window +wm-killfocus+)
-          (setf broken nil)
-          (list arrived
-                (typecase last-error
-                  (ak:accesskit-adapter-error (ak:accesskit-adapter-error-reason last-error))
-                  (storage-condition :storage)
-                  (error (princ-to-string last-error)))
-                heard
-                (ak:update-accesskit-adapter adapter (constantly nil))
-                (quiet-counts-p)))))))
-
-(defun left-in-a-thread (leave)
-  "LEFT-BY on a thread that LEAVE may end."
-  (bt:join-thread (bt:make-thread (lambda () (left-by leave)))))
-
-(defun interrupted-while-it-waits ()
-  "This thread waits for messages in a foreign function and is interrupted with ABORT; the
-interrupt runs when a client's question calls into Lisp. What the wait does, the reason
-of the last error, and what an update answers after more messages."
-  (with-window (window)
-    (ak:with-accesskit-adapter (adapter window :tree #'form-tree :action #'list)
-      (let* ((thread (bt:current-thread))
-             (other (bt:make-thread (lambda ()
-                                      (sleep 1/2)
-                                      (bt:interrupt-thread thread #'abort)
-                                      (sleep 1/2)
-                                      (wake window)
-                                      ;; WM_NULL, so that the wait ends.
-                                      (user32 "PostMessageW" :int :pointer (cffi:make-pointer window) :uint32 0
-                                              :uint64 0 :int64 0))))
-             (waited (with-simple-restart (abort "Leave the wait.")
-                       (cffi:with-foreign-object (message :uint8 48)
-                         (user32 "GetMessageW" :int :pointer message :pointer (cffi:null-pointer) :uint32 0 :uint32 0))
-                       :returned)))
-        (bt:join-thread other)
-        (wake window)
-        (send-message window +wm-setfocus+)
-        (list waited
-              (let ((last-error (ak:accesskit-adapter-last-error adapter)))
-                (and last-error (ak:accesskit-adapter-error-reason last-error)))
-              (ak:accesskit-active-p adapter)
-              (ak:update-accesskit-adapter adapter (constantly nil)))))))
-
-#+(and windows x86-64 sbcl)
-(deftest-parametrize every-exit-from-the-tree-function-comes-back-to-accesskit
-    ((form reason)
-     :ids ("throw" "stack" "interrupt" "thread" "exit" "error-function")
-     ('(left-by (lambda () (throw 'out :thrown))) :exit)
-     ('(left-by (lambda () (exhaust-the-stack 0))) :storage)
-     ('(left-by #'abort-by-interrupt) :exit)
-     ('(left-in-a-thread #'sb-thread:abort-thread) :exit)
-     ('(left-by #'sb-ext:exit) :exit)
-     ('(left-by (lambda () (error "no tree")) (lambda (condition where) (throw 'out (list condition where)))) "no tree"))
-  (let ((value (child-value form)))
-    (ok (equal (list :returned reason '(:tree) t t) value) (princ-to-string value))))
-
-#+(and windows x86-64 sbcl)
-(deftest an-interrupt-that-meets-a-client-comes-back-to-accesskit
-  (let ((value (child-value '(interrupted-while-it-waits))))
-    (ok (equal '(:returned :exit t t) value) (princ-to-string value))))
-
-;;; --- the message loop (M1) ---
-
 (defun extreme-tree ()
   (tree (list (node 1 :window :children '(2) :transform '(3/2 0 0 3/2 0 0) :clips-children t)
               (node 2 :button :bounds (list 0 0 most-positive-double-float most-positive-double-float)))
         :focus 2))
-
-#+(and windows x86-64 sbcl)
-(deftest messages-inside-the-float-traps-macro-bear-any-number
-  (ok (eq :lives (child-value '(with-form-adapter (adapter window :tree #'extreme-tree :action #'list)
-                                (ak:with-accesskit-float-traps
-                                  (wake window)
-                                  (send-message window +wm-setfocus+)
-                                  (send-message window +wm-killfocus+))
-                                (and (null (ak:accesskit-adapter-last-error adapter)) :lives))))))
 
 ;;; --- text runs (H1, H2, H3, H4, M2, M3) ---
 
@@ -173,7 +72,7 @@ of the last error, and what an update answers after more messages."
         (ok (equal '(:line-link 3 2) (linked (list link 2))) "no text run"))))
   (with-form-adapter (adapter window :tree (lambda () (two-fields :runs (list (text-run 3 "ab" :next-on-line 6) (text-run 6 "ef") (text-run 5 "cd"))))
                                      :action #'list)
-    (wake window)
+    (wake window adapter)
     (flet ((updated (&rest nodes)
              (send-nodes adapter nodes)))
       (ok (eq :line-link (first (updated (text-run 6 "ef" :next-on-line 3)))) "a ring with a run that is not in the update")
@@ -184,7 +83,7 @@ of the last error, and what an update answers after more messages."
 
 (deftest a-text-run-keeps-its-field
   (with-form-adapter (adapter window :tree #'two-fields :action #'list)
-    (wake window)
+    (wake window adapter)
     (flet ((updated (&rest nodes)
              (send-nodes adapter nodes)))
       (ok (equal '(:moved-text-run 6) (updated (field 2 '(3)) (field 4 '(5 6)))) "a run goes to another field")
@@ -206,7 +105,7 @@ of the last error, and what an update answers after more messages."
     (ok (equal '(:text-run 4) (runs "ab" "" "cd")))
     (ok (equal '(:text-run 3) (runs "" ""))))
   (with-form-adapter (adapter window :tree (lambda () (two-fields :runs (list (text-run 3 "ab") (text-run 6 "") (text-run 5 "")))) :action #'list)
-    (wake window)
+    (wake window adapter)
     (flet ((updated (&rest nodes)
              (send-nodes adapter nodes)))
       (ok (equal '(:text-run 6) (updated (field 2 '(3 6 7)) (text-run 7 "x"))) "a run comes after it")
@@ -232,11 +131,10 @@ of the last error, and what an update answers after more messages."
 
 (deftest a-tree-has-at-most-200-levels
   (with-form-adapter (adapter window :tree (lambda () (tree (chain 1 201))) :action #'list)
-    (wake window)
-    (ok (equal '(:depth 201) (refusal (lambda () (error (ak:accesskit-adapter-last-error adapter)))))))
+    (ok (equal '(:depth 201) (refusal (lambda () (error (first-tree-error window adapter)))))))
   (with-form-adapter (adapter window :tree (lambda () (tree (append (chain 1 199 200 300) (list (node 200 :button)) (chain 300 300))))
                                      :action #'list)
-    (wake window)
+    (wake window adapter)
     (ok (null (ak:accesskit-adapter-last-error adapter)))
     (flet ((updated (&rest nodes)
              (send-nodes adapter nodes)))

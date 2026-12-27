@@ -70,7 +70,7 @@
 
 (define-condition accesskit-adapter-error (accesskit-error)
   ((reason :initarg :reason :reader accesskit-adapter-error-reason
-           :documentation "One of :NO-WINDOW :OTHER-PROCESS :WRONG-THREAD :WINDOW-VISIBLE :WINDOW-HAS-ADAPTER :FREED :BUSY :UNSUPPORTED-PLATFORM; or :EXIT, which is never signalled: the last error of an adapter whose tree or action function was left without an error, by a THROW for example.")
+           :documentation "One of :NO-WINDOW :OTHER-PROCESS :WRONG-THREAD :WINDOW-VISIBLE :WINDOW-HAS-ADAPTER :FREED :BUSY, or :UNSUPPORTED-PLATFORM where AccessKit has no library, linux-arm64 for example; or :EXIT, which is never signalled: the last error of an adapter whose tree, action or wanted function was left without an error, by a THROW for example.")
    (adapter :initarg :adapter :initform nil :reader accesskit-adapter-error-adapter
             :documentation "The adapter, or NIL when it was being made."))
   (:documentation "An adapter cannot be made or used so. AccessKit would end the process or corrupt it. Restart: CONTINUE (do nothing and return NIL).")

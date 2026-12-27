@@ -18,6 +18,10 @@
   "The overlay directory of this platform, relative to the system: \"lib/<pair>/\"."
   (format nil "lib/~A/" (accesskit-platform)))
 
+(defparameter *library-platforms* '("windows-amd64" "darwin-arm64" "linux-amd64")
+  "The overlay pairs that have a library. On the others the package loads without one and
+MAKE-ACCESSKIT-ADAPTER says :UNSUPPORTED-PLATFORM.")
+
 (defun accesskit-library-path ()
   "The truename of the AccessKit library file that is loaded, or NIL."
   (or (asdf-native:library-loaded-path "cl-stack-accesskit" "accesskit")
@@ -96,5 +100,6 @@ other than the loaded one: ACCESSKIT-LIBRARY-ALREADY-LOADED."
 
 ;; At ASDF load: the component found no library, so search as
 ;; LOAD-ACCESSKIT-LIBRARY does and signal what it signals.
-(unless (accesskit-library-path)
+(when (and (null (accesskit-library-path))
+           (member (accesskit-platform) *library-platforms* :test #'equal))
   (load-accesskit-library))

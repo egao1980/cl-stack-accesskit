@@ -1,5 +1,5 @@
 (defsystem "cl-stack-accesskit"
-  :version "0.24.0.0"
+  :version "0.24.0.1"
   :description "CFFI binding and native overlay for AccessKit, accessibility trees for user interfaces that draw themselves"
   :author "Nikolai Matiushev"
   :license "MIT"
@@ -23,6 +23,13 @@
                (:file "tree")
                ;; Lisp data to native objects and back.
                (:file "native")
+               ;; What the adapter needs of the system, with the same names in each file.
+               (:file "platform-windows" :if-feature (:and :os-windows :x86-64))
+               (:file "platform-macos" :if-feature (:and :os-macosx :arm64))
+               (:file "platform-unix" :if-feature (:and :linux :x86-64))
+               (:file "platform-none" :if-feature (:not (:or (:and :os-windows :x86-64)
+                                                             (:and :os-macosx :arm64)
+                                                             (:and :linux :x86-64))))
                ;; The adapter of a window and its callbacks.
                (:file "adapter"))
   :in-order-to
@@ -74,17 +81,32 @@
   :serial t
   :components ((:file "package")
                (:file "support")
-               (:file "window")
+               ;; The window and the client of each system, with the same names.
+               (:file "window" :if-feature :os-windows)
+               (:file "window-macos" :if-feature :os-macosx)
+               (:file "window-unix" :if-feature (:and :os-unix (:not :os-macosx)))
                (:file "library-test")
                (:file "bindings-test")
                (:file "shim-test")
                (:file "tree-test")
                (:file "refusal-test")
                (:file "adapter-test")
-               (:file "abort-test")
+               (:file "abort-test" :if-feature :os-windows)
                (:file "review-test")
+               (:file "exit-test" :if-feature :os-windows)
+               (:file "macos-test" :if-feature :os-macosx)
+               (:file "unix-test" :if-feature (:and :os-unix (:not :os-macosx)))
                ;; its last case runs cl-stack-accesskit/client-tests
-               (:file "desktop-test"))
+               (:file "desktop-test" :if-feature :os-windows))
+  :perform (test-op (o c)
+                    (unless (symbol-call :rove :run c)
+                      (error "tests failed for ~A" (component-name c)))))
+
+;; For a platform without a library, such as linux-arm64, where the tests above cannot run.
+(defsystem "cl-stack-accesskit/unsupported-tests"
+  :depends-on ("cl-stack-accesskit" (:version "rove" "0.15.1"))
+  :pathname "tests"
+  :components ((:file "unsupported-test"))
   :perform (test-op (o c)
                     (unless (symbol-call :rove :run c)
                       (error "tests failed for ~A" (component-name c)))))
