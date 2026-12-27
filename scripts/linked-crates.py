@@ -84,14 +84,8 @@ def main(symbols_file, strings_file, debug_file, lock_file):
 
     # Crates of the standard library have no path in the lock file; their symbols are named.
     known = {name.replace('-', '_') for name, _ in packages}
-    starts = {}
-    for symbol in symbols:
-        start = re.match(r"_*ZN(\d+)", symbol)
-        if start:
-            word = symbol[start.end():start.end() + int(start.group(1))]
-            if re.fullmatch(r"[a-z][a-z0-9_]*", word) and word not in known:
-                starts[word] = starts.get(word, 0) + 1
-    print("other names in the symbols:", ", ".join(f"{n}:{c}" for n, c in sorted(starts.items())))
+    others = {n: c for n, c in count.items() if n not in known and re.fullmatch(r"[a-z][a-z0-9_]*", n)}
+    print("other names in the symbols:", ", ".join(f"{n}:{c}" for n, c in sorted(others.items())))
 
 
 main(*sys.argv[1:])

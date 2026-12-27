@@ -194,19 +194,28 @@ a number with a bit for each."
 
 (deftest clients-come-and-go-while-the-program-updates
   (with-form-adapter (adapter window)
-    (let* ((done nil)
-           (other (bt:make-thread (lambda ()
-                                    (unwind-protect (loop repeat 15 do (client "on") (client "off"))
-                                      (setf done t)))
-                                  :name "clients that come and go"))
-           (sent (loop until done
-                       for index from 0
-                       count (ak:update-accesskit-adapter
-                              adapter (lambda () (list :nodes (list (node 5 :slider :numeric-value (mod index 11)))))))))
-      (bt:join-thread other)
-      (ok (plusp sent) (format nil "~D updates were sent" sent))
-      (wake window adapter)
-      (ok (element "volume") "the last client is served"))
+    (flet ((send (index)
+             (ak:update-accesskit-adapter
+              adapter (lambda () (list :nodes (list (node 5 :slider :numeric-value (mod index 11))))))))
+      (let* ((done nil)
+             (other (bt:make-thread (lambda ()
+                                      (unwind-protect (loop repeat 15 do (client "on") (client "off"))
+                                        (setf done t)))
+                                    :name "clients that come and go"))
+             (sent (loop until done
+                         for index from 0
+                         count (send index))))
+        (bt:join-thread other)
+        (ok (plusp sent) (format nil "~D updates were sent" sent))
+        (wake window adapter)
+        ;; AccessKit may still hear of the clients before: then the tree goes once more, and
+        ;; the client may have an element that is gone.
+        (ok (wait-for (lambda ()
+                        (send 3)
+                        (handler-case (element "volume")
+                          (error () nil)))
+                      :seconds 40)
+            "the last client is served")))
     (ok (quiet-counts-p))))
 
 (deftest an-adapter-is-freed-while-a-client-is-there

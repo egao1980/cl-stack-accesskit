@@ -59,5 +59,5 @@
                      (ok (equal (list (+ x 10) (+ y 20) 100 30) (getf (element "save") :box))
                          "the place on the screen")))))
              (settle)
-             (ok (eq t (ak:update-accesskit-adapter adapter #'form-tree)) "after SDL's events")))))
+             (ok (eq t (update adapter :focus 2)) "after SDL's events")))))
       (skip "CL_STACK_UI_MAY_SHOW is not 1")))
